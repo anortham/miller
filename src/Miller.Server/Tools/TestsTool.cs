@@ -50,6 +50,7 @@ public sealed class TestsTool
     }
 
     [McpServerTool(Name = "tests")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Continuous testing (CT) for this workspace: which cases a change staled and their last verdict. Opt-in " +
         "per workspace. Operations: status (default; cheap, starts nothing) reports the per-project verdict with " +

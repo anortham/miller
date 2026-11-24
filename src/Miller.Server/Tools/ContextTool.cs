@@ -82,6 +82,7 @@ public sealed class ContextTool
             CancellationToken.None);
 
     [McpServerTool(Name = "context")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "First call in an UNFAMILIAR code area: give a task plus optional entry symbols, edited files, failing " +
         "test, or stack trace. Returns ranked pivots with bounded implementation snippets, neighbour signatures, " +

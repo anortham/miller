@@ -203,6 +203,7 @@ public sealed class WorkspaceTool
     }
 
     [McpServerTool(Name = "workspace")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Manage the workspace index. Defaults to status (freshness, revision, leader). refresh updates stale " +
         "files; full forces a rebuild; health reports readiness + extraction quality; status/health expose vector " +

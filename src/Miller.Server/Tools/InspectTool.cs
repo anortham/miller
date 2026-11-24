@@ -41,6 +41,7 @@ public sealed class InspectTool
     }
 
     [McpServerTool(Name = "inspect")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Inspect a file or symbol you can name. A file lists symbols; a symbol gives definition, signature, and " +
         "docs. overview adds bounded refs/callers/callees, test locations, typed inheritance, and a body preview; " +

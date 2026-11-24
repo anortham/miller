@@ -142,6 +142,7 @@ public sealed class PatternsTool
     }
 
     [McpServerTool(Name = "patterns")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Query generic code-shape facts pre-extracted by julie-extractors, including HTTP routes, HTML/htmx/Alpine, " +
         "SQL DDL/DML, async/await, and JSON/YAML/TOML/Markdown structure. Call with no args to list " +

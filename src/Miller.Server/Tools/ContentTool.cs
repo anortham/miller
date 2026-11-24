@@ -96,6 +96,7 @@ public sealed class ContentTool
     }
 
     [McpServerTool(Name = "content")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Import, search, read, shape, list, and remove corpus text: logs, CI output, web markdown, reports, and " +
         "workspace source/docs/config. Search returns token-normalized ranked matches and bounded coverage; " +

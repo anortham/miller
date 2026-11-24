@@ -282,6 +282,7 @@ public sealed class SearchTool
     }
 
     [McpServerTool(Name = "search")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Search indexed code and return ranked results — use this before shell rg/grep/cat or reading whole " +
         "files. Pass a symbol name, identifier, or natural-language phrase; test code is auto-hidden for phrase " +

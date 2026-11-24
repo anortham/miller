@@ -54,6 +54,7 @@ public sealed class TraceTool
     }
 
     [McpServerTool(Name = "trace")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Follow a thread of code. mode=refs lists exact target-resolved references with enclosing symbols and " +
         "separately labels unresolved fallback evidence; JSON reference rows include exact spans plus target and " +

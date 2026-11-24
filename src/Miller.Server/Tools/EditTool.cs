@@ -87,6 +87,7 @@ public sealed class EditTool
     }
 
     [McpServerTool(Name = "edit")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Edit indexed code with proof: previews a diff and writes NOTHING by default; set apply=true to commit " +
         "the change. Operations: replace_text (match_mode + query/anchor/line selectors avoid full-file reads; " +

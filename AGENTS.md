@@ -335,7 +335,10 @@ erode:
   (hook-injected, printed by `miller rules`, mirrored verbatim in `docs/agent-setup-snippet.md`; gated by
   `tests/plugin/hooks-routing-block.test.cjs`); the `miller-*`/`handoff-*` skills carry workflow depth
   (edit `.agents/skills/`, then `scripts/sync-plugin-skills.sh`; `plugin-manifest.test.cjs` gates the
-  mirror). Every channel must teach the same workspace_id and CT rules. Do not grow the budgets
+  mirror). Every channel must teach the same workspace_id and CT rules.
+- Every MCP tool method carries `[McpMeta("anthropic/alwaysLoad", true)]`. Without it, Claude Code hides the
+  tools behind ToolSearch, and agents rarely call ToolSearch (code-kb A/B: 0/24 runs used the tools, 22/24
+  with the flag). Guard: `McpToolSchemaTests.EveryTool_AsksClaudeCodeToLoadItAtSessionStart`. Do not grow the budgets
   without reading [ADR-0001](docs/adr/ADR-0001-guidance-delivery-channels.md).
 - Empty-result cross-tool handoffs come from the one decision table
   [`CrossToolHandoff`](src/Miller.Server/Tools/CrossToolHandoff.cs) and must be

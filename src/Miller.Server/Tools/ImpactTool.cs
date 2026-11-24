@@ -73,6 +73,7 @@ public sealed class ImpactTool
     }
 
     [McpServerTool(Name = "impact")]
+    [McpMeta("anthropic/alwaysLoad", true)]
     [Description(
         "Blast-radius analysis: what a change affects and which tests to run. With NO args it reads the " +
         "working-tree git diff and maps changed ranges to impacted symbols + likely tests — run it after edits, " +

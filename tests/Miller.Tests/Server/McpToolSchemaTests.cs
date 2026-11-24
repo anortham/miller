@@ -118,6 +118,25 @@ public sealed class McpToolSchemaTests
     }
 
     [Fact]
+    public void EveryTool_AsksClaudeCodeToLoadItAtSessionStart()
+    {
+        Type[] toolTypes = typeof(SearchTool).Assembly.GetTypes()
+            .Where(static type => type.GetCustomAttribute<McpServerToolTypeAttribute>() is not null)
+            .ToArray();
+        Assert.Equal(10, toolTypes.Length);
+
+        foreach (Type toolType in toolTypes)
+        {
+            MethodInfo method = toolType
+                .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+                .Single(static method => method.GetCustomAttribute<McpServerToolAttribute>() is not null);
+            var tool = McpServerTool.Create(method, RuntimeHelpers.GetUninitializedObject(toolType));
+
+            Assert.True(tool.ProtocolTool.Meta?["anthropic/alwaysLoad"]?.GetValue<bool>() == true, toolType.Name);
+        }
+    }
+
+    [Fact]
     public void WorkspaceTool_AdvertisesWorkspaceIdAsOptionalForGlobalOperations()
     {
         MethodInfo method = typeof(WorkspaceTool)
