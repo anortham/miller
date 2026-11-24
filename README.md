@@ -227,11 +227,17 @@ extractor emits, so a new language shows up here after a pin bump.
 Miller can watch a workspace and keep test verdicts as current as the index. It is opt-in per
 workspace and off by default.
 
+**Validation limit:** automatic test selection has not met its reliability or speed gates. In the
+[October 15 replay](docs/findings/2026-10-15-ct-replay.md), CT ran no tests for 46 of 48 measured Flask
+commits and every measured Miller revision. Incomplete impact data makes results stale rather than
+green; a later idle drain can run the owed set. Keep normal test-runner checks as the verification
+gate. Provider support below proves runner integration, not reliable selection of every affected test.
+
 The unit of freshness is a test case, not a run. Every result is stamped with the index generation and
 revision it was proved at. When a file changes, Miller advances that revision and asks the index which
 symbols the change can reach: green cases the change cannot reach carry their verdict forward, and only
-the impacted cases go stale. A run then executes the stale set as an explicit test-ID list, so a
-one-line edit runs the tests that edit can break instead of the whole suite. An explicit run
+the graph-identified impacted cases go stale. A run then executes the selected stale set as an explicit
+test-ID list; static graph reachability is not proof that every affected test was selected. An explicit run
 (`tests run`) also retries every red case, because asking for a run means prove it again. Automatic
 runs debounce on the trailing edge (2 seconds, `MILLER_CT_DEBOUNCE`); changes during a run queue a
 follow-up instead of killing it.

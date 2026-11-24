@@ -7,6 +7,7 @@ Use this page to avoid treating old milestone plans as the current product contr
 
 - [Julie 3.x migration](julie-3-migration.md) - current source-build storage transition, import preservation, and restart requirements; published v1.29.1 still bundles Julie 2.42.0.
 - [2026-10-02 project review](findings/2026-10-02-project-review.md) - current dependency upgrade, lifecycle fixes, and integration verification.
+- [2026-10-15 CT replay test](findings/2026-10-15-ct-replay.md) - planted-bug replay on Flask and Miller; CT selection fails the gate because truncated impact reads run nothing.
 
 - [v1.30.0 release notes](release-notes/v1.30.0.md) - Julie 3.7.2, safe standalone migration, and project reliability fixes.
 - [v1.30.0 release verification](findings/2026-10-02-v1.30.0-release-verification.md) - qualification baseline, validated package runs, and live publication evidence.

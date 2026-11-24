@@ -6,8 +6,15 @@ frameworks Miller's continuous testing (CT) can run, and of the rules it uses to
 [`contracts/tests-cli-v1.md`](contracts/tests-cli-v1.md) carries the CLI and MCP JSON contract.
 
 CT is opt-in per workspace and off until you enable it. It keeps a verdict for every test case,
-stamped with the index generation and revision the verdict was proved at. A file change stales only
-the cases the change can reach; a run executes that stale set as an explicit test-ID list.
+stamped with the index generation and revision the verdict was proved at. When impact is known,
+a file change stales the cases identified by the graph; unknown impact stales everything. A run
+executes the selected stale set as an explicit test-ID list.
+
+**Validation limit:** the [October 15 replay](findings/2026-10-15-ct-replay.md) failed the selection
+reliability and speed gates. CT executed no tests for 46 of 48 measured Flask commits and every
+measured Miller revision because impact was incomplete. The idle drain can subsequently execute
+the owed set, but static selection is not a substitute for normal test-runner verification. Runner
+integration and result freshness do not prove that every test affected by a change was selected.
 
 `tests status` reports a verdict row per project — case, stale, and red counts, a per-project
 verdict projected at the same live key the workspace verdict uses, and when that project last
