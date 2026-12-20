@@ -32,6 +32,22 @@ public sealed class TestsCliTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch { /* best effort */ }
     }
 
+    [Theory]
+    [InlineData("current")]
+    [InlineData("PRIMARY")]
+    public void Status_LocalAliasUsesCurrentRootWithoutCreatingRegistry(string selector)
+    {
+        WriteTestProject();
+
+        var (code, output, error) = Run("tests", "status", "--workspace-id", selector, "--json");
+
+        Assert.Equal(0, code);
+        Assert.Empty(error);
+        using JsonDocument doc = JsonDocument.Parse(output);
+        Assert.Single(doc.RootElement.GetProperty("projects").EnumerateArray());
+        Assert.False(File.Exists(_registryDb));
+    }
+
     [Fact]
     public void Status_OnNeverEnabledWorkspace_IsCheapHonestReadAndCreatesNothing()
     {

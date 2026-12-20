@@ -139,11 +139,45 @@ function lastUsedAt(versionTargetRoot) {
   return 0;
 }
 
-// Every version installs into its own directory and nothing ever removed the old ones, so a machine that had
-// followed a few releases carried gigabytes it could not use. Pruning runs only on a cache MISS — once per
-// version bump — so a warm start pays nothing. A version another client still launches keeps its marker
-// fresh and survives; a version whose files are locked (a live miller.exe on Windows holds its own image)
-// fails to delete, and that is reported rather than retried.
+function hasActiveVersionLease(versionRoot) {
+  for (const target of fs.readdirSync(versionRoot, { withFileTypes: true })) {
+    if (!target.isDirectory()) continue;
+    const targetRoot = path.join(versionRoot, target.name);
+    for (const entry of fs.readdirSync(targetRoot, { withFileTypes: true })) {
+      const match = /^\.active-(\d+)-[a-f0-9]+$/.exec(entry.name);
+      if (!match || !entry.isFile()) continue;
+      try {
+        process.kill(Number(match[1]), 0);
+        return true;
+      } catch (error) {
+        if (error.code !== 'ESRCH') return true;
+        releaseVersionLease(path.join(targetRoot, entry.name));
+      }
+    }
+  }
+  return false;
+}
+
+function acquireVersionLease(cacheRoot, version, target) {
+  const targetRoot = path.join(cacheRoot, version, target);
+  fs.mkdirSync(targetRoot, { recursive: true });
+  const marker = path.join(targetRoot, `.active-${process.pid}-${crypto.randomBytes(8).toString('hex')}`);
+  fs.writeFileSync(marker, '', { flag: 'wx' });
+  return marker;
+}
+
+function releaseVersionLease(marker) {
+  if (!marker) {
+    return;
+  }
+
+  try {
+    fs.rmSync(marker, { force: true });
+  } catch (error) {
+    launcherLog(`cache lease cleanup skipped ${path.basename(String(marker))}: ${error.code || error.message}`);
+  }
+}
+
 function pruneOldCachedVersions(cacheRoot, currentVersion, platformInfo, keep = RETAINED_CACHED_VERSIONS) {
   let versions;
   try {
@@ -162,6 +196,10 @@ function pruneOldCachedVersions(cacheRoot, currentVersion, platformInfo, keep = 
   for (const version of versions.slice(keep)) {
     const full = path.join(cacheRoot, version.name);
     try {
+      if (hasActiveVersionLease(full)) {
+        launcherLog(`cache prune skipped ${version.name}: active Miller process`);
+        continue;
+      }
       fs.rmSync(full, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       removed.push(version.name);
     } catch (error) {
@@ -956,12 +994,28 @@ async function main() {
   const config = readPluginConfig();
   const platformInfo = detectPlatform();
   launcherLog(`resolved version=${config.version} repository=${config.repository} target=${platformInfo.target}`);
-  const binaryPath = await ensureMillerPackage(config, platformInfo);
-  return runMiller(binaryPath);
+  const cacheRoot = defaultCacheRoot();
+  let lease = null;
+  try {
+    lease = acquireVersionLease(cacheRoot, config.version, platformInfo.target);
+  } catch (error) {
+    const cachedBinary = path.join(cacheRoot, config.version, platformInfo.target, 'package', platformInfo.binaryName);
+    if (!fs.existsSync(cachedBinary)) {
+      throw error;
+    }
+    launcherLog(`cache lease unavailable for warm start: ${error.code || error.message}`);
+  }
+  try {
+    const binaryPath = await ensureMillerPackage(config, platformInfo, cacheRoot);
+    return await runMiller(binaryPath);
+  } finally {
+    releaseVersionLease(lease);
+  }
 }
 
 module.exports = {
   buildReleaseUrl,
+  acquireVersionLease,
   defaultCacheRoot,
   detectPlatform,
   downloadFile,
@@ -974,6 +1028,7 @@ module.exports = {
   millerHome,
   normalizeRepository,
   pruneOldCachedVersions,
+  releaseVersionLease,
   normalizeVersion,
   parseSha256Sidecar,
   releaseArchiveName,

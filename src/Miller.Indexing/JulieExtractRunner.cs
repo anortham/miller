@@ -509,7 +509,8 @@ public sealed class JulieExtractRunner
                     $"julie-extract reported an incompatible artifact (exit 3): {code}. " +
                     "Re-run restore + `julie-extract scan` with the pinned julie-extract " +
                     $"(v{MillerExtractContract.PinnedJulieExtractVersion}).",
-                    exitCode: 3);
+                    exitCode: 3,
+                    reasonCode: code);
 
             default:
                 // The exit code rides along because 137 (SIGKILL) is the OOM killer's signature, and the

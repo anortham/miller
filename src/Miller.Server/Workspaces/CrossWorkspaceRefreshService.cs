@@ -409,21 +409,45 @@ public sealed class CrossWorkspaceRefreshService
 
         string? artifactIdBeforeScan = TryReadArtifactId(row, useStore);
         var scanClock = Stopwatch.StartNew();
+        string? schemaHealWarning = null;
         try
         {
             ExtractReport report;
             try
             {
-                report = useStore
-                    ? RunStoreScan(row, attempt)
-                    : _scan(
+                try
+                {
+                    report = useStore
+                        ? RunStoreScan(row, attempt)
+                        : _scan(
+                            row.CanonicalRoot,
+                            row.IndexDbPath,
+                            ScanIntentPolicy.RequiresForce(attempt.EffectiveIntent),
+                            attempt.Jobs,
+                            IndexLevels.LevelForScan(
+                                attempt.EffectiveIntent, !File.Exists(row.IndexDbPath),
+                                IndexLevels.Resolve(row.LevelPolicy)));
+                }
+                catch (IncompatibleExtractException ex) when (
+                    !useStore
+                    && intent == ScanIntent.IncrementalReconcile
+                    && attempt.EffectiveIntent == ScanIntent.IncrementalReconcile
+                    && ex.ReasonCode == "schema_migration_required")
+                {
+                    attempt = failurePolicy.Evaluate(ScanIntent.SchemaHeal, bypassBackoff);
+                    if (!attempt.Attempt)
+                        return DeferredByScanBackoff(row, attempt, total, useStore);
+                    schemaHealWarning = "The existing extract schema was incompatible, so Miller rebuilt the artifact.";
+                    report = _scan(
                         row.CanonicalRoot,
                         row.IndexDbPath,
-                        ScanIntentPolicy.RequiresForce(attempt.EffectiveIntent),
+                        true,
                         attempt.Jobs,
                         IndexLevels.LevelForScan(
-                            attempt.EffectiveIntent, !File.Exists(row.IndexDbPath),
+                            attempt.EffectiveIntent,
+                            newArtifact: false,
                             IndexLevels.Resolve(row.LevelPolicy)));
+                }
                 scanClock.Stop();
             }
             finally
@@ -444,8 +468,10 @@ public sealed class CrossWorkspaceRefreshService
             // rebuild that was asked for — the same lie the leader path's third outcome exists to prevent, and
             // the next caller that drops the bypass would ship it silently.
             string? warning = JoinNotes(
-                attempt.Downgraded ? ScanFailurePolicy.DescribeDowngrade(intent, attempt) : null,
-                JoinNotes(rollbackWarning, ExtractReportLog.DescribeWarning(report)));
+                schemaHealWarning,
+                JoinNotes(
+                    attempt.Downgraded ? ScanFailurePolicy.DescribeDowngrade(intent, attempt) : null,
+                    JoinNotes(rollbackWarning, ExtractReportLog.DescribeWarning(report))));
 
             string? pointerCleanupError = null;
             if (sourceRebuildRequired)

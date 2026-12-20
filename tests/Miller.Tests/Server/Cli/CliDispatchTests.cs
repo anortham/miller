@@ -383,8 +383,8 @@ public sealed class CliDispatchTests : IDisposable
         Assert.StartsWith(MillerVersion.Current, root.GetProperty("miller").GetProperty("version").GetString());
 
         JsonElement julie = root.GetProperty("julie_extract");
-        Assert.Equal("3.7.2", julie.GetProperty("pinned_version").GetString());
-        Assert.Equal(7, julie.GetProperty("sqlite_schema_version").GetInt64());
+        Assert.Equal("3.13.0", julie.GetProperty("pinned_version").GetString());
+        Assert.Equal(8, julie.GetProperty("sqlite_schema_version").GetInt64());
         Assert.Equal(4, julie.GetProperty("extract_contract_version").GetInt64());
         Assert.Equal(3, julie.GetProperty("report_schema_version").GetInt64());
         Assert.Equal(JsonValueKind.Null, julie.GetProperty("jsonl_schema_version").ValueKind);

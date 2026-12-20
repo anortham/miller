@@ -14,6 +14,9 @@ miller tests serve [--json]
 miller tests stop [--json]
 ```
 
+On the CLI, `--workspace-id current` and `--workspace-id primary` select the
+current checkout without a registry lookup. MCP callers must supply a registered workspace ID.
+
 Miller owns continuous-test execution and verdicts. `tests status` is a cheap honest read: it
 never creates `ct.db`, never creates `.miller/ct/`, and never starts the daemon. Start is
 explicit (`tests serve` / MCP `start`).

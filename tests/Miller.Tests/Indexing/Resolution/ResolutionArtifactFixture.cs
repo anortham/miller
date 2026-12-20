@@ -74,7 +74,7 @@ internal sealed class ResolutionArtifactFixture : IDisposable
               provenance TEXT NOT NULL);
             CREATE TABLE identifiers (
               identifier_id TEXT PRIMARY KEY,
-              reference_site_id TEXT NOT NULL,
+              reference_site_id TEXT,
               file_id TEXT NOT NULL,
               path TEXT NOT NULL,
               language TEXT NOT NULL,
@@ -119,7 +119,7 @@ internal sealed class ResolutionArtifactFixture : IDisposable
             CREATE TABLE artifact_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             INSERT INTO artifact_metadata VALUES
               ('artifact_id','art-1'),
-              ('sqlite_schema_version','7'),
+              ('sqlite_schema_version','8'),
               ('extract_contract_version','4'),
               ('hash_algorithm','blake3'),
               ('index_level','full');

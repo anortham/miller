@@ -16,6 +16,9 @@ public sealed class IncompatibleExtractException : Exception
     /// </summary>
     public int? ExitCode { get; }
 
+    /// <summary>The structured julie-extract error code when this refusal came from a subprocess report.</summary>
+    public string? ReasonCode { get; }
+
     public IncompatibleExtractException(string message) : base(message)
     {
     }
@@ -28,5 +31,11 @@ public sealed class IncompatibleExtractException : Exception
     public IncompatibleExtractException(string message, int? exitCode) : base(message)
     {
         ExitCode = exitCode;
+    }
+
+    public IncompatibleExtractException(string message, int? exitCode, string? reasonCode) : base(message)
+    {
+        ExitCode = exitCode;
+        ReasonCode = reasonCode;
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Miller.Core.Diff;
 
@@ -219,11 +220,22 @@ public static class DiffTargets
     private static string? StripPrefixedPath(string token, string prefix)
     {
         token = token.Trim();
-        // git/unified diffs may append "\t<timestamp>" after the path; keep only the path part.
+        if (token.StartsWith('"'))
+        {
+            if (!TryDecodeGitQuotedPath(token, out string decoded, out _))
+                return null;
+            return RemovePathPrefix(decoded, prefix);
+        }
+
         var tab = token.IndexOf('\t');
         if (tab >= 0)
             token = token[..tab];
 
+        return RemovePathPrefix(token, prefix);
+    }
+
+    private static string? RemovePathPrefix(string token, string prefix)
+    {
         if (token.Length == 0 || token == "/dev/null")
             return null;
 
@@ -239,14 +251,91 @@ public static class DiffTargets
     /// </summary>
     private static string? ExtractGitNewPath(string line)
     {
-        // Format: "diff --git a/<old> b/<new>". Paths with spaces are rare and not quoted here; take the last
-        // " b/" occurrence as the new-path marker (the old path is the " a/" token before it).
+        const string prefix = "diff --git ";
+        string paths = line[prefix.Length..].TrimStart();
+        if (paths.StartsWith('"') && TryDecodeGitQuotedPath(paths, out _, out int oldPathLength))
+        {
+            string newPath = paths[oldPathLength..].TrimStart();
+            if (newPath.StartsWith('"') && TryDecodeGitQuotedPath(newPath, out string decoded, out _))
+                return RemovePathPrefix(decoded, "b/");
+            return StripPrefixedPath(newPath, "b/");
+        }
+
+        int quotedNewPathStart = paths.LastIndexOf(" \"b/", StringComparison.Ordinal);
+        if (quotedNewPathStart >= 0)
+        {
+            string newPath = paths[(quotedNewPathStart + 1)..];
+            if (TryDecodeGitQuotedPath(newPath, out string decoded, out _))
+                return RemovePathPrefix(decoded, "b/");
+        }
+
         const string marker = " b/";
         var idx = line.LastIndexOf(marker, StringComparison.Ordinal);
         if (idx < 0)
             return null;
         var path = line[(idx + marker.Length)..].Trim();
         return path.Length == 0 ? null : path;
+    }
+
+    private static bool TryDecodeGitQuotedPath(string token, out string path, out int consumed)
+    {
+        path = string.Empty;
+        consumed = 0;
+        if (token.Length == 0 || token[0] != '"')
+            return false;
+
+        var bytes = new List<byte>();
+        int position = 1;
+        while (position < token.Length)
+        {
+            char current = token[position++];
+            if (current == '"')
+            {
+                path = Encoding.UTF8.GetString(bytes.ToArray());
+                consumed = position;
+                return true;
+            }
+
+            if (current == '\\')
+            {
+                if (position >= token.Length)
+                    return false;
+                char escaped = token[position++];
+                byte value = escaped switch
+                {
+                    'a' => 0x07,
+                    'b' => 0x08,
+                    't' => 0x09,
+                    'n' => 0x0A,
+                    'v' => 0x0B,
+                    'f' => 0x0C,
+                    'r' => 0x0D,
+                    '"' => 0x22,
+                    '\\' => 0x5C,
+                    >= '0' and <= '7' => (byte)(escaped - '0'),
+                    _ => byte.MaxValue,
+                };
+                if (value == byte.MaxValue)
+                    return false;
+                if (escaped is >= '0' and <= '7')
+                {
+                    int octal = value;
+                    for (int i = 0; i < 2 && position < token.Length && token[position] is >= '0' and <= '7'; i++)
+                        octal = (octal << 3) | (token[position++] - '0');
+                    if (octal > byte.MaxValue)
+                        return false;
+                    value = (byte)octal;
+                }
+                bytes.Add(value);
+                continue;
+            }
+
+            int literalStart = position - 1;
+            while (position < token.Length && token[position] is not ('\\' or '"'))
+                position++;
+            bytes.AddRange(Encoding.UTF8.GetBytes(token[literalStart..position]));
+        }
+        return false;
     }
 
     /// <summary>The parsed counts of an <c>@@ -a,b +c,d @@</c> hunk header: the new-side <see cref="LineRange"/>

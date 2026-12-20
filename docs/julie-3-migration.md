@@ -1,6 +1,9 @@
 # Julie 3.x migration
 
-Miller v1.30.0 release archives and source builds pin julie-extract 3.7.2.
+Source builds pin julie-extract 3.13.0 (SQLite schema 8).
+Miller v1.30.0 release archives bundle julie-extract 3.7.2 (schema 7).
+Moving from schema 7 to 8 requires a full rebuild from source into a new database.
+Keep the existing workspace and its imported content in place during the upgrade.
 Miller v1.29.1 and earlier archives bundle the older extractor and storage backend.
 
 Julie 3.0 removed the `store` and `export` commands. Its standalone SQLite
@@ -15,8 +18,8 @@ storage backend. Existing MCP tools and CLI workflows remain available.
    workspace pointer during migration.
 2. Remove an explicit `MILLER_INDEX_STORE=on` setting. The pinned Julie runtime
    does not support store mode. `MILLER_INDEX_STORE=off` remains usable.
-3. Install the v1.30.0 release archive or update the agent plugin. For a source
-   checkout, restore and build:
+3. For Julie 3.13.0, restore and build the source checkout. The published
+   v1.30.0 archive and plugin still use schema 7.
 
    ```bash
    bash scripts/restore-julie-extract.sh
@@ -25,7 +28,11 @@ storage backend. Existing MCP tools and CLI workflows remain available.
    ```
 
    On Windows, use the corresponding `.ps1` restore scripts.
-4. Open or refresh the workspace with the new build. Store-backed workspaces
+4. Run `miller workspace refresh` from the checkout or open the workspace with
+   the new build. When Julie reports an old schema, Miller retries once with
+   a full rebuild. Allow space for both indexes until the new one replaces
+   the old one. Leave `MILLER_FULL_REBUILD_INPLACE` unset because Julie cannot
+   write schema 8 into a schema 7 database. Store-backed workspaces also
    require a full source rebuild before Miller can serve the standalone index.
 5. Check `workspace status` and `workspace health`, then search for a known
    symbol and any imported document. CT verdicts from the old index generation

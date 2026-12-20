@@ -129,7 +129,7 @@ Reference row fields:
 - `containing_symbol_name`: resolved enclosing symbol name when available, otherwise `null`.
 - `resolution_status`: `exact` or `fallback`.
 - `source`: evidence provenance such as `identifier_resolution`, `relationship`, or `pending_name`.
-  Identifier targets are computed at query time by Miller's resolution policy v6 (julie-extract schema 7
+  Identifier targets are computed at query time by Miller's resolution policy v6 (julie-extract schema 8
   ships no materialized resolution tables) and still report `identifier_resolution`; the former
   `identifier_direct` value named the denormalized `identifiers.target_symbol_id` column that julie-extract
   schema 6 dropped, and is no longer emitted.

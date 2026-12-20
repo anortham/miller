@@ -41,26 +41,22 @@ public sealed class LiveBootstrapAutoRebuildTests
 
             var runner = new JulieExtractRunner(binary!);
 
-            // 1) Produce a REAL, valid schema-2 artifact, then downgrade only its recorded schema version. The
-            //    result is an otherwise-real DB with a matching root_path but an incompatible schema — precisely
-            //    the artifact that bricked startup after the 2.1.0 bump.
             runner.Scan(repo, db, force: true);
+            long priorSchemaVersion = MillerExtractContract.ExpectedSqliteSchemaVersion - 1;
+            Assert.True(priorSchemaVersion > 0, "the migration test needs a previous positive schema version");
             using (var conn = new SqliteConnection($"Data Source={db}"))
             {
                 conn.Open();
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "UPDATE artifact_metadata SET value='1' WHERE key='sqlite_schema_version';";
-                Assert.Equal(1, cmd.ExecuteNonQuery()); // the downgrade actually took (guards a false green)
+                cmd.CommandText = "UPDATE artifact_metadata SET value=$version WHERE key='sqlite_schema_version';";
+                cmd.Parameters.AddWithValue("$version", priorSchemaVersion.ToString());
+                Assert.Equal(1, cmd.ExecuteNonQuery());
             }
-            SqliteConnection.ClearAllPools(); // release the write handle before the loader/julie reopen the file
+            SqliteConnection.ClearAllPools();
 
-            // 2) Sanity: the schema gate now rejects the reused DB — this IS the production crash.
             Assert.Throws<IncompatibleExtractException>(() => RepositoryIndexLoader.Load(db));
             SqliteConnection.ClearAllPools();
 
-            // 3) The auto-heal seam, wired with the same real loader + force-rescan + pool barrier that Run() uses.
-            //    onBeforeRetry MUST drop pooled read connections: julie's force rebuild replaces the DB file, so the
-            //    pooled connection from the failed first load still points at the old inode and would re-read schema 1.
             var result = IndexBootstrapService.LoadIndexWithAutoRebuild(
                 load: () => RepositoryIndexLoader.Load(db),
                 forceRescan: _ => runner.Scan(repo, db, force: true).Revision,
@@ -68,8 +64,6 @@ public sealed class LiveBootstrapAutoRebuildTests
                 onIncompatible: _ => { },
                 onCorrupt: _ => { });
 
-            // Healed: a rebuild happened, the rebuilt index is queryable, and the on-disk DB is a compatible
-            // schema-2 artifact again (the force rescan overwrote the downgraded metadata).
             Assert.True(result.Rebuilt);
             var hits = result.Index.Search("CreateMillerWidget", limit: 10);
             Assert.Contains(hits, h => result.Index.Resolve(h.Document.DocId).Name == "CreateMillerWidget");

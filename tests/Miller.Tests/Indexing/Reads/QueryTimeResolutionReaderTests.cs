@@ -289,7 +289,7 @@ public sealed class QueryTimeResolutionReaderTests
         using (SqliteCommand command = connection.CreateCommand())
         {
             command.CommandText = "SELECT value FROM artifact_metadata WHERE key='binary_version';";
-            Assert.Equal("2.35.1", (string)command.ExecuteScalar()!);
+            Assert.Equal("3.13.0", (string)command.ExecuteScalar()!);
             command.CommandText = "SELECT symbol_id FROM symbols WHERE path='source.qml' AND name='source';";
             sourceId = (string)command.ExecuteScalar()!;
             command.CommandText = "SELECT symbol_id FROM symbols WHERE path='components/RemoteCard.qml' AND name='RemoteCard';";
@@ -419,6 +419,21 @@ public sealed class QueryTimeResolutionReaderTests
         Assert.Equal(9L, row.EndColumn);
         Assert.Equal(100L, row.StartByte);
         Assert.Equal(106L, row.EndByte);
+    }
+
+    [Fact]
+    public void NullIdentifierSitePreservesGraphEdgeWithoutInventingEvidence()
+    {
+        using ResolutionArtifactFixture fixture = PopulateArtifact();
+        fixture.RemoveReferenceSite("id-help");
+        fixture.ExecuteWrite("UPDATE identifiers SET reference_site_id=NULL WHERE identifier_id='id-help'");
+        using SqliteConnection connection = fixture.OpenRead();
+        QueryTimeResolutionReader reader = ArtifactReader(connection);
+
+        Assert.DoesNotContain(reader.ReadExportEvidence(connection), row => row.ReferenceSiteId == "id-help");
+        Assert.DoesNotContain(reader.ReadInboundExact(connection, [Helper])[Helper], row => row.ReferenceSiteId == "id-help");
+        Assert.Contains(reader.ReadResolutionEdges(connection, [Run], Direction.Forward, statementObserver: null),
+            edge => edge.Source == "identifier_target" && edge.ToId == Helper);
     }
 
     [Fact]

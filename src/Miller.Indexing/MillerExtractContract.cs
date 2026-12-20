@@ -10,13 +10,13 @@ namespace Miller.Indexing;
 /// </summary>
 internal static class MillerExtractContract
 {
-    public const long ExpectedSchemaVersion = 7;
-    public const long ExpectedSqliteSchemaVersion = 7;
+    public const long ExpectedSchemaVersion = 8;
+    public const long ExpectedSqliteSchemaVersion = 8;
     public const long ExpectedExtractContractVersion = 4;
     public const long ExpectedReportSchemaVersion = 3;
     public static readonly long? ExpectedJsonlSchemaVersion =
         JulieExtractVersionProbe.PinnedVersionSupportsStoreCli ? 5 : null;
     public const string ExpectedHashAlgorithm = "blake3";
 
-    public const string PinnedJulieExtractVersion = "3.7.2";
+    public const string PinnedJulieExtractVersion = "3.13.0";
 }

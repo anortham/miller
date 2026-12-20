@@ -183,15 +183,16 @@ or registered root path. The CLI also accepts `current` and `primary` and adds `
 
 ## Supported languages
 
-Miller indexes what the pinned extractor parses. Miller v1.30.0 and source builds pin
-`julie-extract` 3.7.2, which supports **42 languages**:
+Miller indexes what the pinned extractor parses. Source builds pin
+`julie-extract` 3.13.0. The v1.30.0 release bundles 3.7.2. Both support **42 languages**,
+including these file types:
 
 - **Systems and compiled:** Rust (`.rs`), C (`.c`, `.h`), C++ (`.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`,
   `.hh`, `.hxx`, `.h++`), Go (`.go`), Zig (`.zig`), Swift (`.swift`), Java (`.java`),
-  Kotlin (`.kt`, `.kts`), Scala (`.scala`, `.sc`), C# (`.cs`), F# (`.fs`, `.fsx`, `.fsi`),
+  Kotlin (`.kt`, `.kts`), Scala (`.scala`, `.sc`, `.sbt`), C# (`.cs`), F# (`.fs`, `.fsx`, `.fsi`),
   VB.NET (`.vb`), Dart (`.dart`)
 - **Scripting and dynamic:** Python (`.py`, `.pyi`, `.pyw`), Ruby (`.rb`, `.rbw`),
-  PHP (`.php`, `.phtml`), Elixir (`.ex`, `.exs`), Erlang (`.erl`, `.hrl`), Lua (`.lua`), R (`.r`, `.R`), Bash (`.sh`, `.bash`),
+  PHP (`.php`, `.phtml`), Elixir (`.ex`, `.exs`), Erlang (`.erl`, `.hrl`, `.escript`), Lua (`.lua`), R (`.r`, `.R`), Bash (`.sh`, `.bash`, `.bats`),
   PowerShell (`.ps1`, `.psm1`, `.psd1`), GDScript (`.gd`)
 - **Web and UI:** TypeScript (`.ts`, `.mts`, `.cts`), TSX (`.tsx`), JavaScript (`.js`, `.mjs`, `.cjs`),
   JSX (`.jsx`), Vue (`.vue`), HTML (`.html`, `.htm`), CSS (`.css`), Razor (`.razor`, `.cshtml`),
@@ -199,7 +200,7 @@ Miller indexes what the pinned extractor parses. Miller v1.30.0 and source build
 - **Data, docs, and query:** SQL (`.sql`), JSON (`.json`, `.jsonl`, `.jsonc`), YAML (`.yml`, `.yaml`),
   TOML (`.toml`), XML (`.xml`, `.xsd`, `.wsdl`, and .NET project files such as `.csproj`, `.fsproj`,
   `.vbproj`, `.props`, `.targets`, `.slnx`, `.nuspec`, `.resx`), Markdown (`.md`, `.markdown`),
-  Regex (`.regex`), Go modules (`go.mod`), Go checksums (`go.sum`)
+  Regex (`.regex`, `.regexp`), Go modules (`go.mod`), Go checksums (`go.sum`)
 
 Depth is not uniform, and it should not be: the programming languages get symbols with real signatures,
 doc comments, identifiers, relationships, types, complexity metrics, and structural facts, while the
@@ -356,7 +357,7 @@ MCP client (Claude Code / Cursor / Codex / Antigravity)
 
 Design choices that follow from this:
 
-- Miller v1.30.0 and source builds use julie-extract 3.7.2 and a standalone `.miller/symbols.db` per checkout. Julie 3.x
+- Source builds use julie-extract 3.13.0 and a standalone `.miller/symbols.db` per checkout. Julie 3.x
   removed the family-store commands. Older store-backed workspaces rebuild from source before
   switching, preserving imported content and the original shared store. See the
   [Julie 3.x migration guide](docs/julie-3-migration.md).

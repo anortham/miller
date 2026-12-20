@@ -413,6 +413,7 @@ public sealed class JulieExtractRunnerTests
         var ex = Assert.Throws<IncompatibleExtractException>(() =>
             JulieExtractRunner.Interpret(exitCode: 3, stdout: incompatible, stderr: ""));
         Assert.Contains("schema_incompatible", ex.Message);
+        Assert.Equal("schema_incompatible", ex.ReasonCode);
     }
 
     [Fact]

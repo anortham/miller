@@ -14,7 +14,7 @@ namespace Miller.Tests.Indexing;
 public sealed class JulieDbFixtureCurrentSchemaTests
 {
     private const string QmlFixtureArtifactSha256 =
-        "b30424877ae1d7e04e2ed7659e190d75578bb20882046c0a80d6144f92f6cb4a";
+        "9f74b2ec7aefb34d9d8eff259eb19c1f75c7887a33dc9203efee242d1f712e3d";
 
     private static string QmlFixtureArtifactPath => Path.Combine(
         ScaleTestSupport.RepoRoot(), "tests", "Miller.Tests", "Fixtures", "QmlFirstClass", "symbols.db");
@@ -79,9 +79,9 @@ public sealed class JulieDbFixtureCurrentSchemaTests
 
         using var c = Open(QmlFixtureArtifactPath);
 
-        Assert.Equal("2.35.1", Metadata(c, "binary_version"));
-        Assert.Equal("7", Metadata(c, "schema_version"));
-        Assert.Equal("7", Metadata(c, "sqlite_schema_version"));
+        Assert.Equal("3.13.0", Metadata(c, "binary_version"));
+        Assert.Equal("8", Metadata(c, "schema_version"));
+        Assert.Equal("8", Metadata(c, "sqlite_schema_version"));
         Assert.Equal("4", Metadata(c, "extract_contract_version"));
         Assert.Equal("blake3", Metadata(c, "hash_algorithm"));
 

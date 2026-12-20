@@ -1439,7 +1439,7 @@ internal sealed class JulieDbFixture : IDisposable
     private const string IdentifiersDdl = """
         CREATE TABLE IF NOT EXISTS identifiers (
             identifier_id TEXT PRIMARY KEY,
-            reference_site_id TEXT NOT NULL DEFAULT 'fixture-spanless',
+            reference_site_id TEXT DEFAULT 'fixture-spanless',
             file_id TEXT NOT NULL,
             path TEXT NOT NULL,
             language TEXT NOT NULL,

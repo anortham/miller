@@ -415,6 +415,47 @@ test('pruneOldCachedVersions never removes the version being installed', () => {
   assert.equal(fs.existsSync(path.join(cacheRoot, '1.22.0')), true);
 });
 
+test('pruneOldCachedVersions keeps packages used by a live launcher process', () => {
+  const cacheRoot = path.join(tempHome(), 'cache');
+  const target = 'x86_64-unknown-linux-gnu';
+  seedVersion(cacheRoot, '1.22.0', target, Date.now());
+  seedVersion(cacheRoot, '1.19.0', target, Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const lease = launcher.acquireVersionLease(cacheRoot, '1.19.0', target);
+
+  try {
+    assert.deepEqual(launcher.pruneOldCachedVersions(cacheRoot, '1.22.0', { target }, 0), []);
+    assert.equal(fs.existsSync(path.join(cacheRoot, '1.19.0')), true);
+  } finally {
+    launcher.releaseVersionLease(lease);
+  }
+
+  assert.deepEqual(launcher.pruneOldCachedVersions(cacheRoot, '1.22.0', { target }, 0), ['1.19.0']);
+});
+
+test('pruneOldCachedVersions keeps a version active on another release target', () => {
+  const cacheRoot = path.join(tempHome(), 'cache');
+  const target = 'x86_64-unknown-linux-gnu';
+  const otherTarget = 'aarch64-apple-darwin';
+  seedVersion(cacheRoot, '1.22.0', target, Date.now());
+  seedVersion(cacheRoot, '1.19.0', target, Date.now() - 30 * 24 * 60 * 60 * 1000);
+  seedVersion(cacheRoot, '1.19.0', otherTarget, Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const lease = launcher.acquireVersionLease(cacheRoot, '1.19.0', otherTarget);
+
+  try {
+    assert.deepEqual(launcher.pruneOldCachedVersions(cacheRoot, '1.22.0', { target }, 0), []);
+    assert.equal(fs.existsSync(path.join(cacheRoot, '1.19.0')), true);
+  } finally {
+    launcher.releaseVersionLease(lease);
+  }
+});
+
+test('releaseVersionLease does not throw when cleanup fails', () => {
+  const file = path.join(tempHome(), 'not-a-directory');
+  fs.writeFileSync(file, 'x');
+
+  assert.doesNotThrow(() => launcher.releaseVersionLease(path.join(file, 'active')));
+});
+
 test('pruneOldCachedVersions falls back to the directory time when no marker exists', () => {
   const cacheRoot = path.join(tempHome(), 'cache');
   const target = 'x86_64-unknown-linux-gnu';

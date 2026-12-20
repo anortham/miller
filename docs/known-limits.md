@@ -1,10 +1,10 @@
 # Known limits
 
-- Source builds pin Julie 3.7.2 and use standalone workspace artifacts. Julie 3.x removed the
+- Source builds pin Julie 3.13.0 and use standalone workspace artifacts. Julie 3.x removed the
   family-store commands, so an explicit store-on setting is unsupported. Existing store-backed
   workspaces need a source rebuild with imported-content preservation before switching. Stop older
-  Miller processes first; see the [migration guide](julie-3-migration.md). Published v1.29.1 still
-  bundles Julie 2.42.0 and its historical store contracts.
+  Miller processes first; see the [migration guide](julie-3-migration.md). The v1.30.0 archive
+  bundles Julie 3.7.2 and requires an index rebuild when switching to schema 8.
 - Generated ignore policy is Miller-owned state at
   `$MILLER_HOME/.miller/ignore-policies/<canonical-workspace-id>.julieignore`. Workspace removal derives the ID
   from the validated canonical root and deletes only that exact
@@ -64,8 +64,7 @@
   `@using`/`@namespace` directives, or a bounded nearest-single-`.csproj` root/folder heuristic.
   Aliased, static, generic, conditional, imported, property-expanded, conflicting, ambiguous, unsafe,
   oversized, or malformed inputs fail closed. `.cshtml` and `_ViewImports.cshtml` component resolution
-  remains deferred because the pinned julie-extract 2.31.3 emits directives but no component-reference
-  facts for that surface. See
+  remains outside Miller’s Blazor namespace resolver. See
   [the namespace-resolution evidence](findings/2026-07-14-blazor-namespace-resolution.md).
 - The main `miller` release binary publishes with Native AOT (no .NET SDK required to run it). The
   packaged dashboard helper stays self-contained/non-AOT because ASP.NET Razor Components do not yet

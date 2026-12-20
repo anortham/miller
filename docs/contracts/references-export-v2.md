@@ -1,7 +1,7 @@
 # References export JSONL v2
 
 `miller references export --jsonl` emits one canonical reference assertion per line, ordered by producer-owned
-reference-site identity. It requires julie-extract schema 5 / extract contract 4.
+reference-site identity. It requires julie-extract schema 8 / extract contract 4.
 
 Each JSON object has these fields in this order:
 

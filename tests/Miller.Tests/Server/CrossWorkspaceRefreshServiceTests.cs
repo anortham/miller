@@ -161,6 +161,95 @@ public sealed class CrossWorkspaceRefreshServiceTests : IDisposable
     }
 
     [Fact]
+    public void Refresh_IncompatibleDelta_RebuildsWithForceAndMarksWorkspaceScanned()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string root = NewRoot("schema-heal");
+        string dbPath = Path.Combine(root, ".miller", "symbols.db");
+        registry.UpsertSeen("target-ws", "target-111111111111", root, dbPath);
+        registry.MarkScanned("target-ws", revision: 3);
+        var policy = new InMemoryScanFailurePolicy();
+        var forces = new List<bool>();
+        var service = NewService(
+            registry,
+            scan: (_, _, force, _, _) =>
+            {
+                forces.Add(force);
+                if (!force)
+                    throw new IncompatibleExtractException(
+                        "schema_migration_required", exitCode: 3, reasonCode: "schema_migration_required");
+                return Report(root, dbPath, "target-ws", revision: 1);
+            },
+            acquireLock: _ => new NoopLease(),
+            failurePolicyFor: (_, _) => policy);
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws");
+
+        Assert.Equal(new[] { false, true }, forces);
+        Assert.Equal(WorkspaceRefreshStatus.Refreshed, result.Status);
+        Assert.True(result.Scanned);
+        Assert.Equal(1, result.Revision);
+        Assert.Contains("schema was incompatible", result.WarningText, StringComparison.Ordinal);
+        Assert.Equal(1, registry.Get("target-ws")?.LastRevision);
+        Assert.Null(policy.Read());
+    }
+
+    [Fact]
+    public void Refresh_FailedSchemaHeal_RecordsTheRepairIntent()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string root = NewRoot("schema-heal-failure");
+        string dbPath = Path.Combine(root, ".miller", "symbols.db");
+        registry.UpsertSeen("target-ws", "target-111111111111", root, dbPath);
+        var policy = new InMemoryScanFailurePolicy();
+        var service = NewService(
+            registry,
+            scan: (_, _, force, _, _) =>
+            {
+                if (!force)
+                    throw new IncompatibleExtractException(
+                        "schema_migration_required", exitCode: 3, reasonCode: "schema_migration_required");
+                throw new JulieExtractFailedException(
+                    "rebuilt artifact failed", Array.Empty<ReportDiagnostic>(), standardError: "");
+            },
+            acquireLock: _ => new NoopLease(),
+            failurePolicyFor: (_, _) => policy);
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws");
+
+        Assert.Equal(WorkspaceRefreshStatus.Failed, result.Status);
+        Assert.Equal(ScanIntent.SchemaHeal, policy.Read()?.Intent);
+    }
+
+    [Fact]
+    public void Refresh_NewSchemaIncompatibility_DoesNotForceRebuild()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string root = NewRoot("newer-schema");
+        string dbPath = Path.Combine(root, ".miller", "symbols.db");
+        registry.UpsertSeen("target-ws", "target-111111111111", root, dbPath);
+        var policy = new InMemoryScanFailurePolicy();
+        int scanCount = 0;
+        var service = NewService(
+            registry,
+            scan: (_, _, force, _, _) =>
+            {
+                scanCount++;
+                Assert.False(force);
+                throw new IncompatibleExtractException(
+                    "schema_incompatible", exitCode: 3, reasonCode: "schema_incompatible");
+            },
+            acquireLock: _ => new NoopLease(),
+            failurePolicyFor: (_, _) => policy);
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws");
+
+        Assert.Equal(1, scanCount);
+        Assert.Equal(WorkspaceRefreshStatus.Failed, result.Status);
+        Assert.Equal(ScanIntent.IncrementalReconcile, policy.Read()?.Intent);
+    }
+
+    [Fact]
     public void Refresh_NoChangeWithSlowFileWarning_RemainsUnchangedAndSurfacesWarningText()
     {
         using var registry = WorkspaceRegistry.Open(_registryDbPath);

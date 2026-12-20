@@ -174,6 +174,80 @@ public sealed class DiffTargetsTests
     }
 
     [Fact]
+    public void Parse_GitQuotedUnicodePath_DecodesUtf8OctalEscapes()
+    {
+        var diff =
+            "diff --git \"a/caf\\303\\251.cs\" \"b/caf\\303\\251.cs\"\n" +
+            "--- \"a/caf\\303\\251.cs\"\n" +
+            "+++ \"b/caf\\303\\251.cs\"\n" +
+            "@@ -1 +1 @@\n" +
+            "-old\n" +
+            "+new\n";
+
+        var file = Single(DiffTargets.Parse(diff));
+
+        Assert.Equal("café.cs", file.Path);
+        Assert.Equal([new LineRange(1, 1)], file.Changed);
+    }
+
+    [Fact]
+    public void Parse_GitMixedQuotedHeader_UsesUnquotedNewPath()
+    {
+        var diff =
+            "diff --git \"a/old.cs\" b/new.cs\n" +
+            "similarity index 100%\n" +
+            "rename from old.cs\n" +
+            "rename to new.cs\n";
+
+        var file = Single(DiffTargets.Parse(diff));
+
+        Assert.Equal("new.cs", file.Path);
+        Assert.Empty(file.Changed);
+    }
+
+    [Fact]
+    public void Parse_GitQuotedNewPathWithUnquotedOldPath_UsesDecodedNewPath()
+    {
+        var diff =
+            "diff --git a/old.cs \"b/caf\\303\\251.cs\"\n" +
+            "similarity index 100%\n" +
+            "rename from old.cs\n" +
+            "rename to café.cs\n";
+
+        var file = Single(DiffTargets.Parse(diff));
+
+        Assert.Equal("café.cs", file.Path);
+        Assert.Empty(file.Changed);
+    }
+
+    [Fact]
+    public void Parse_GitQuotedTabPath_PreservesEscapedTab()
+    {
+        var diff =
+            "--- \"a/tab\\tname.cs\"\n" +
+            "+++ \"b/tab\\tname.cs\"\n" +
+            "@@ -1 +1 @@\n" +
+            "-old\n" +
+            "+new\n";
+
+        var file = Single(DiffTargets.Parse(diff));
+
+        Assert.Equal("tab\tname.cs", file.Path);
+        Assert.Equal([new LineRange(1, 1)], file.Changed);
+    }
+
+    [Fact]
+    public void Parse_MalformedGitQuotedPath_IsIgnoredWithoutThrowing()
+    {
+        var diff =
+            "diff --git \"a/\\777.cs\" \"b/\\777.cs\"\n" +
+            "--- \"a/\\777.cs\"\n" +
+            "+++ \"b/\\777.cs\"\n";
+
+        Assert.Empty(DiffTargets.Parse(diff));
+    }
+
+    [Fact]
     public void Parse_GitRenameWithoutContentChange_StillReportsNewPath()
     {
         // A rename with no hunks (no @@) still produces a DiffFile for the new path, with no ranges.

@@ -28,15 +28,13 @@ public sealed class JulieSchemaGateTests
     private static string S(long v) => v.ToString(CultureInfo.InvariantCulture);
 
     [Fact]
-    // Name deliberately carries no version: it was Julie2320 while asserting 2.32.1, and would go
-    // stale again on the next pin bump.
-    public void Contract_IsSchemaSevenExtractFourAndTheCurrentJuliePin()
+    public void Contract_IsSchemaEightExtractFourAndTheCurrentJuliePin()
     {
-        Assert.Equal(7, MillerExtractContract.ExpectedSchemaVersion);
-        Assert.Equal(7, MillerExtractContract.ExpectedSqliteSchemaVersion);
+        Assert.Equal(8, MillerExtractContract.ExpectedSchemaVersion);
+        Assert.Equal(8, MillerExtractContract.ExpectedSqliteSchemaVersion);
         Assert.Equal(4, MillerExtractContract.ExpectedExtractContractVersion);
         Assert.Null(MillerExtractContract.ExpectedJsonlSchemaVersion);
-        Assert.Equal("3.7.2", MillerExtractContract.PinnedJulieExtractVersion);
+        Assert.Equal("3.13.0", MillerExtractContract.PinnedJulieExtractVersion);
     }
 
     private static SqliteConnection OpenReadOnly(string dbPath)

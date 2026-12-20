@@ -247,13 +247,16 @@ public sealed class ContinuousTestCoordinator
         ProviderRunResult? providerResult = null;
         string? generationId = null;
         bool maintenanceAttempted = false;
-        ContinuousTestProviderResolution resolution = _providerResolver.Resolve(request.Workspace);
-        request.ProviderResolved?.Invoke(resolution);
         bool instrumented = request.CoverageMode == ContinuousTestCoverageMode.PerTest;
-        CtRevisionObservation revisionAtStart = instrumented ? _options.RevisionObserver(request) : CtRevisionObservation.Unread;
+        CtRevisionObservation revisionAtStart = CtRevisionObservation.Unread;
         CtRevisionObservation revisionAtEnd = CtRevisionObservation.Unread;
         try
         {
+            ContinuousTestProviderResolution resolution = _providerResolver.Resolve(request.Workspace);
+            request.ProviderResolved?.Invoke(resolution);
+            if (instrumented)
+                revisionAtStart = _options.RevisionObserver(request);
+
             providerResult = await ExecuteWithBuildCacheRecoveryAsync(
                 request.Workspace,
                 () => ExecuteProviderOperationAsync(

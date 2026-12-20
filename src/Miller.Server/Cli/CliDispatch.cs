@@ -2711,7 +2711,7 @@ public static class CliDispatch
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(id))
+        if (!string.IsNullOrWhiteSpace(id) && !IsCurrentWorkspaceAlias(id))
         {
             using WorkspaceRegistry registry = WorkspaceRegistry.Open(ctx.RegistryDbPath);
             try
@@ -4164,11 +4164,14 @@ public static class CliDispatch
         return true;
     }
 
+    private static bool IsCurrentWorkspaceAlias(string selector) =>
+        string.Equals(selector.Trim(), "current", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(selector.Trim(), "primary", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsCurrentReadSelector(WorkspaceContext ctx, string selector)
     {
         string trimmed = selector.Trim();
-        if (string.Equals(trimmed, "current", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, "primary", StringComparison.OrdinalIgnoreCase))
+        if (IsCurrentWorkspaceAlias(trimmed))
             return true;
 
         if (!string.IsNullOrWhiteSpace(ctx.WorkspaceId) &&
