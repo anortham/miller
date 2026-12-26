@@ -135,38 +135,42 @@ explicitly share them.
 Use this path when your MCP client does not use Miller's plugin package.
 
 1. Download the archive for your platform from the
-   [v1.30.0 release](https://github.com/anortham/miller/releases/tag/v1.30.0), plus the matching
+   [v1.31.0 release](https://github.com/anortham/miller/releases/tag/v1.31.0), plus the matching
    `.sha256` sidecar:
 
-   - `miller-1.30.0-aarch64-apple-darwin.tar.gz`
-   - `miller-1.30.0-x86_64-apple-darwin.tar.gz`
-   - `miller-1.30.0-x86_64-unknown-linux-gnu.tar.gz`
-   - `miller-1.30.0-x86_64-pc-windows-msvc.zip`
+   - `miller-1.31.0-aarch64-apple-darwin.tar.gz`
+   - `miller-1.31.0-x86_64-apple-darwin.tar.gz`
+   - `miller-1.31.0-x86_64-unknown-linux-gnu.tar.gz`
+   - `miller-1.31.0-x86_64-pc-windows-msvc.zip`
 
 2. Verify and extract it:
 
    ```bash
-   shasum -a 256 -c miller-1.30.0-aarch64-apple-darwin.tar.gz.sha256
-   tar -xzf miller-1.30.0-aarch64-apple-darwin.tar.gz
-   cd miller-1.30.0-aarch64-apple-darwin
+   shasum -a 256 -c miller-1.31.0-aarch64-apple-darwin.tar.gz.sha256
+   tar -xzf miller-1.31.0-aarch64-apple-darwin.tar.gz
+   cd miller-1.31.0-aarch64-apple-darwin
    ./miller version
    ```
 
    ```powershell
-   (Get-FileHash .\miller-1.30.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
-   # compare against miller-1.30.0-x86_64-pc-windows-msvc.zip.sha256, then extract
-   Expand-Archive .\miller-1.30.0-x86_64-pc-windows-msvc.zip -DestinationPath .
-   .\miller-1.30.0-x86_64-pc-windows-msvc\miller.exe version
+   (Get-FileHash .\miller-1.31.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
+   # compare against miller-1.31.0-x86_64-pc-windows-msvc.zip.sha256, then extract
+   Expand-Archive .\miller-1.31.0-x86_64-pc-windows-msvc.zip -DestinationPath .
+   .\miller-1.31.0-x86_64-pc-windows-msvc\miller.exe version
    ```
 
    On Windows, `julie-extract.exe` needs the Microsoft Visual C++ 2015-2022 Redistributable (x64). Most
    machines already have it. If a scan fails because `VCRUNTIME140_1.dll` was not found, install it from
    <https://aka.ms/vs/17/release/vc_redist.x64.exe>.
 
+   On Linux, Miller needs glibc 2.34 or later and the ICU library. Minimal container images often have no ICU.
+   If Miller reports that it cannot find ICU, install `libicu` with your package manager (`libicu70` on
+   Ubuntu 22.04).
+
 3. Point your MCP client at the extracted binary (see [MCP configuration](#mcp-configuration)).
 
 Keep the extracted directory together. Each archive extracts to a versioned top-level directory such as
-`miller-1.30.0-aarch64-apple-darwin/` containing `miller`, native runtime libraries such as SQLite and
+`miller-1.31.0-aarch64-apple-darwin/` containing `miller`, native runtime libraries such as SQLite and
 BLAKE3 bindings, the matching pinned `.tools/julie-extract` binary, the loopback dashboard under
 `dashboard/`, `LICENSE`, and `THIRD-PARTY-NOTICES.md`. Do not move `.tools/julie-extract` out of the
 directory or replace it with a separately installed copy.
@@ -219,7 +223,7 @@ absolute path inside the versioned directory and the explicit `serve` argument:
   "mcpServers": {
     "miller": {
       "type": "stdio",
-      "command": "/absolute/path/to/miller-1.30.0-aarch64-apple-darwin/miller",
+      "command": "/absolute/path/to/miller-1.31.0-aarch64-apple-darwin/miller",
       "args": ["serve"]
     }
   }

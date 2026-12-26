@@ -29,7 +29,7 @@ across files, SQL DDL/DML shapes, and owned grammar forks (Razor, T-SQL) where t
 gaps. The full argument is
 [hand-written extractors, not query files](https://anortham.github.io/julie-extractors/extractors.html).
 
-> **Current release: [v1.30.0](https://github.com/anortham/miller/releases/tag/v1.30.0)** ·
+> **Current release: [v1.31.0](https://github.com/anortham/miller/releases/tag/v1.31.0)** ·
 > Website: [anortham.github.io/miller](https://anortham.github.io/miller/)
 
 ## Quickstart
@@ -69,10 +69,10 @@ continuous testing (`tests enable`) then start it (`tests start`); status never 
 
 Every other install path is covered step by step in [docs/install.md](docs/install.md):
 
-- **Manual binary:** download a platform archive directly — [macOS arm64](https://github.com/anortham/miller/releases/download/v1.30.0/miller-1.30.0-aarch64-apple-darwin.tar.gz),
-  [macOS x64](https://github.com/anortham/miller/releases/download/v1.30.0/miller-1.30.0-x86_64-apple-darwin.tar.gz),
-  [Linux x64](https://github.com/anortham/miller/releases/download/v1.30.0/miller-1.30.0-x86_64-unknown-linux-gnu.tar.gz),
-  or [Windows x64](https://github.com/anortham/miller/releases/download/v1.30.0/miller-1.30.0-x86_64-pc-windows-msvc.zip). Verify the matching `.sha256`
+- **Manual binary:** download a platform archive directly — [macOS arm64](https://github.com/anortham/miller/releases/download/v1.31.0/miller-1.31.0-aarch64-apple-darwin.tar.gz),
+  [macOS x64](https://github.com/anortham/miller/releases/download/v1.31.0/miller-1.31.0-x86_64-apple-darwin.tar.gz),
+  [Linux x64](https://github.com/anortham/miller/releases/download/v1.31.0/miller-1.31.0-x86_64-unknown-linux-gnu.tar.gz),
+  or [Windows x64](https://github.com/anortham/miller/releases/download/v1.31.0/miller-1.31.0-x86_64-pc-windows-msvc.zip). Verify the matching `.sha256`
   sidecar, extract it, and point your MCP client at the binary. No .NET SDK or Node.js required.
 - **Any other MCP harness:** same binary, plus a routing block from `miller rules --harness <name>`.
 - **Source checkout (development):** needs the .NET 10 SDK, then
@@ -85,7 +85,7 @@ The minimal MCP config for clients you configure by hand (such as Antigravity in
   "mcpServers": {
     "miller": {
       "type": "stdio",
-      "command": "/absolute/path/to/miller-1.30.0-aarch64-apple-darwin/miller",
+      "command": "/absolute/path/to/miller-1.31.0-aarch64-apple-darwin/miller",
       "args": ["serve"]
     }
   }
