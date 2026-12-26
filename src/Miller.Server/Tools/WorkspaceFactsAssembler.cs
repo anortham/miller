@@ -403,6 +403,44 @@ internal static class WorkspaceFactsAssembler
         }
     }
 
+    /// <summary>
+    /// The facts the <c>leader</c> operation needs. An index that this build cannot read still has a leader, and a
+    /// handoff is how the user gets that leader to release it, so an incompatible index is not a refusal here.
+    /// </summary>
+    public static WorkspaceFacts FromRegisteredRowForLeader(
+        WorkspaceRegistry registry,
+        WorkspaceRegistryRow row,
+        WorkspaceRegisteredFactsProfile profile,
+        SymbolSearchSidecar sidecar,
+        ContentCorpusSidecar contentSidecar,
+        Func<IJulieStoreClient>? readerClient = null)
+    {
+        try
+        {
+            return FromRegisteredRow(registry, row, profile, sidecar, contentSidecar, readerClient: readerClient);
+        }
+        catch (IncompatibleExtractException ex)
+        {
+            long revision = row.LastRevision ?? 0;
+            return new WorkspaceFacts(
+                Root: row.CanonicalRoot,
+                WorkspaceId: row.WorkspaceId,
+                DbPath: row.IndexDbPath,
+                IsLeader: false,
+                DocumentCount: 0,
+                KnownExtensionsCount: 0,
+                BuiltRevision: revision,
+                LatestObservedRevision: revision,
+                IndexFresh: false,
+                QueueEmpty: true,
+                FreshnessStatus: "schema_incompatible",
+                WarningText: ex.Message,
+                DisplayId: row.DisplayId,
+                ServerVersion: MillerVersion.Current,
+                ServerProcessId: Environment.ProcessId);
+        }
+    }
+
     private static WorkspaceFacts StoreFailureFacts(
         WorkspaceRegistry registry,
         WorkspaceRegistryRow row,

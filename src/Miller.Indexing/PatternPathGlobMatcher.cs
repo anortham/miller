@@ -1,5 +1,4 @@
-using System.Text;
-using System.Text.RegularExpressions;
+using Miller.Core.Search;
 
 namespace Miller.Indexing;
 
@@ -20,61 +19,29 @@ internal static class PatternPathGlobMatcher
 
     private sealed class GlobMatcher
     {
-        private readonly Regex _regex;
+        private readonly PathGlob _glob;
         private readonly bool _containsSlash;
 
         public GlobMatcher(string pattern)
         {
             string normalized = NormalizePath(pattern);
             _containsSlash = normalized.Contains('/', StringComparison.Ordinal);
-            _regex = new Regex("^" + GlobToRegex(normalized) + "$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+            _glob = new PathGlob(normalized);
         }
 
         public bool IsMatch(string path)
         {
             string normalized = NormalizePath(path);
-            if (_regex.IsMatch(normalized))
+            if (_glob.IsMatch(normalized))
                 return true;
             if (_containsSlash)
                 return false;
 
             int lastSlash = normalized.LastIndexOf('/');
             string basename = lastSlash >= 0 ? normalized[(lastSlash + 1)..] : normalized;
-            return _regex.IsMatch(basename);
+            return _glob.IsMatch(basename);
         }
 
         private static string NormalizePath(string path) => path.Replace('\\', '/').Trim();
-
-        private static string GlobToRegex(string pattern)
-        {
-            var sb = new StringBuilder(pattern.Length * 2);
-            for (int i = 0; i < pattern.Length; i++)
-            {
-                char c = pattern[i];
-                if (c == '*')
-                {
-                    bool globstar = i + 1 < pattern.Length && pattern[i + 1] == '*';
-                    if (globstar)
-                    {
-                        sb.Append(".*");
-                        i++;
-                    }
-                    else
-                    {
-                        sb.Append("[^/]*");
-                    }
-                }
-                else if (c == '?')
-                {
-                    sb.Append("[^/]");
-                }
-                else
-                {
-                    sb.Append(Regex.Escape(c.ToString()));
-                }
-            }
-
-            return sb.ToString();
-        }
     }
 }

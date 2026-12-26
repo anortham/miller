@@ -1,10 +1,10 @@
 # Known limits
 
-- Source builds pin Julie 3.13.0 and use standalone workspace artifacts. Julie 3.x removed the
+- Miller v1.31.0 and source builds pin Julie 3.17.1 and use standalone workspace artifacts. Julie 3.x removed the
   family-store commands, so an explicit store-on setting is unsupported. Existing store-backed
   workspaces need a source rebuild with imported-content preservation before switching. Stop older
   Miller processes first; see the [migration guide](julie-3-migration.md). The v1.30.0 archive
-  bundles Julie 3.7.2 and requires an index rebuild when switching to schema 8.
+  bundles Julie 3.7.2 and requires an index rebuild when switching to schema 9.
 - Generated ignore policy is Miller-owned state at
   `$MILLER_HOME/.miller/ignore-policies/<canonical-workspace-id>.julieignore`. Workspace removal derives the ID
   from the validated canonical root and deletes only that exact

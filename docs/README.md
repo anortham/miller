@@ -5,9 +5,11 @@ Use this page to avoid treating old milestone plans as the current product contr
 
 ## Current docs
 
+- [v1.31.0 release notes](release-notes/v1.31.0.md) - Julie 3.17.1, automatic schema 9 rebuilds, faster extraction, and import-aware renames.
+- [v1.31.0 release verification](findings/2026-12-25-v1.31.0-release-verification.md) - Julie 3.17.1 compatibility review, qualification results, and publication evidence.
 - [2026-12-20 project review](findings/2026-12-20-project-review.md) - Julie 3.13.0 migration, user-facing fixes, and verification.
 
-- [Julie 3.x migration](julie-3-migration.md) - schema 8 rebuilds, import preservation, and restart requirements.
+- [Julie 3.x migration](julie-3-migration.md) - schema 9 rebuilds, import preservation, and restart requirements.
 - [2026-10-02 project review](findings/2026-10-02-project-review.md) - historical Julie 3.7.2 upgrade and integration verification.
 - [2026-10-15 CT replay test](findings/2026-10-15-ct-replay.md) - planted-bug replay on Flask and Miller; CT selection fails the gate because truncated impact reads run nothing.
 
@@ -231,7 +233,7 @@ Use this page to avoid treating old milestone plans as the current product contr
 - [`contracts/trace-json-v1.md`](contracts/trace-json-v1.md) - active trace JSON contract for path/refs/bridge output and additive `next_actions`.
 - [`contracts/content-corpus-v1.md`](contracts/content-corpus-v1.md) - active content corpus schema/export contract.
 - [`contracts/content-mcp-v3.md`](contracts/content-mcp-v3.md) - active 12 KiB MCP contract, revision-safe search/read, and CLI-only streaming export boundary.
-- [`contracts/references-export-v2.md`](contracts/references-export-v2.md) - active references/usage JSONL export contract (schema 2; requires julie-extract schema 8 / extract contract 4).
+- [`contracts/references-export-v2.md`](contracts/references-export-v2.md) - active references/usage JSONL export contract (schema 2; requires julie-extract schema 9 / extract contract 4).
 - [`contracts/references-export-v1.md`](contracts/references-export-v1.md) - superseded schema-1 export contract, retained as a historical record.
 - [`contracts/references-candidates-v1.md`](contracts/references-candidates-v1.md) - retired 2026-08-18. Historical `references candidates` contract; recorded `dead_code_*` history rows remain readable.
 - [`contracts/patterns-json-v1.md`](contracts/patterns-json-v1.md) - active compact and JSON contract for exact pattern coverage, query fan-out, grouping, ordering, budgets, and diagnostics.

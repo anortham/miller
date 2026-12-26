@@ -1,3 +1,5 @@
+using Miller.Core.Resolution;
+
 namespace Miller.Indexing;
 
 /// <summary>
@@ -41,6 +43,21 @@ public sealed record SymbolRef(
     string FilePath,
     int StartLine,
     string? ContainingSymbolId);
+
+/// <summary>An import symbol with its statement's position. The span covers the binding or the whole statement.</summary>
+/// <param name="StartLine">1-based first line.</param>
+/// <param name="EndLine">1-based last line, inclusive.</param>
+/// <param name="StartByte">Inclusive absolute UTF-8 byte offset.</param>
+/// <param name="EndByte">Exclusive absolute UTF-8 byte offset.</param>
+/// <param name="Binding">The imported and local names. The module is not resolved.</param>
+public sealed record ImportSymbolSite(
+    string FilePath,
+    string Language,
+    int StartLine,
+    int EndLine,
+    int StartByte,
+    int EndByte,
+    ImportBinding Binding);
 
 /// <summary>
 /// One occurrence returned by the legacy name-based rename reader. Byte offsets are absolute UTF-8 byte

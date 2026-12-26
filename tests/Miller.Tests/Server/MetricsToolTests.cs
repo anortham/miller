@@ -62,6 +62,45 @@ public sealed class MetricsToolTests
     }
 
     [Fact]
+    public void RunChurn_NamespaceSpanningTheFile_IsNotAChurnRow()
+    {
+        using var fx = JulieDbFixture.Create(
+            JulieDbFixture.PinnedSchema,
+            JulieDbFixture.PinnedContract,
+            new[]
+            {
+                Row("aa11223344556677889900aabbccf010", "Shop", "src/A.cs", 1) with { Kind = "namespace", EndLine = 40 },
+                Row("aa11223344556677889900aabbccf011", "ChangedSymbol", "src/A.cs", 5) with { EndLine = 9 },
+            });
+        var history = new StubGitHistoryReader(GitHistoryResult.Ok(
+        [
+            new GitHistoryCommit("abc1234", DateTimeOffset.Parse("2026-06-20T12:00:00Z"), """
+                diff --git a/src/A.cs b/src/A.cs
+                --- a/src/A.cs
+                +++ b/src/A.cs
+                @@ -5,1 +5,1 @@
+                -old
+                +new
+                """),
+            new GitHistoryCommit("def5678", DateTimeOffset.Parse("2026-06-21T12:00:00Z"), """
+                diff --git a/src/A.cs b/src/A.cs
+                --- a/src/A.cs
+                +++ b/src/A.cs
+                @@ -30,1 +30,1 @@
+                -old
+                +new
+                """),
+        ]));
+
+        ChurnReport report = GitChurnAnalyzer.Read(
+            fx.DbPath, fx.WorkspaceRoot, "HEAD~2..HEAD", limit: 10, includeCommits: false, history);
+
+        Assert.DoesNotContain(report.Rows, row => row.SymbolName == "Shop");
+        Assert.Contains(report.Rows, row => row.SymbolName == "ChangedSymbol");
+        Assert.Contains(report.Rows, row => row is { MappingBasis: "file_only", Path: "src/A.cs" });
+    }
+
+    [Fact]
     public void RunChurn_FilesChangedIsExact_NotBoundedByRowLimit()
     {
         using var fx = JulieDbFixture.Create(

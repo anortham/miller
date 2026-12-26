@@ -595,29 +595,6 @@ public sealed class PatternFactsReader
         return counts;
     }
 
-    private static PatternMatchResult SearchWithCount(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        IReadOnlyList<string> patternIds,
-        string? language,
-        string? pathGlob,
-        IReadOnlyList<PatternMetadataFilter>? metadataFilters,
-        int boundedLimit)
-    {
-        using SqliteCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        int paramIndex = 0;
-        List<string> where = AddFactFilters(command, patternIds, language);
-        bool pathInSql = string.IsNullOrWhiteSpace(pathGlob)
-            || PatternPathGlobSql.TryAddPathPredicate(command, where, pathGlob, ref paramIndex);
-        bool metadataInSql = metadataFilters is null || metadataFilters.Count == 0
-            || PatternMetadataSql.TryAddMetadataFilters(command, where, metadataFilters, ref paramIndex);
-        if (metadataFilters is { Count: > 0 } && !metadataInSql)
-            throw new InvalidOperationException("patterns where contains unsupported metadata keys.");
-
-        return ReadMatchesWithCount(command, where, pathGlob, pathInSql, boundedLimit);
-    }
-
     private static PatternMatchPage ReadMatchPage(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -942,7 +919,8 @@ public sealed class PatternFactsReader
         {
             command.CommandText = $"""
                 WITH page AS (
-                    SELECT structural_fact_id, path, start_byte, COUNT(*) OVER() AS total_count
+                    SELECT structural_fact_id, pattern_id, language, path, start_byte,
+                           COUNT(*) OVER() AS total_count
                     FROM structural_facts
                     {WhereClause(where)}
                     ORDER BY path, start_byte, structural_fact_id
@@ -954,7 +932,11 @@ public sealed class PatternFactsReader
                        fact.start_byte, fact.end_byte, fact.confidence, fact.metadata_json,
                        page.total_count
                 FROM page
-                JOIN structural_facts AS fact ON fact.structural_fact_id = page.structural_fact_id
+                JOIN structural_facts AS fact
+                    ON fact.pattern_id = page.pattern_id
+                   AND fact.language = page.language
+                   AND fact.path = page.path
+                   AND fact.structural_fact_id = page.structural_fact_id
                 ORDER BY page.path, page.start_byte, page.structural_fact_id;
                 """;
 
@@ -970,13 +952,13 @@ public sealed class PatternFactsReader
         }
 
         command.CommandText = $"""
-            SELECT structural_fact_id, path, start_byte
+            SELECT structural_fact_id, path, pattern_id, language
             FROM structural_facts
             {WhereClause(where)}
             ORDER BY path, start_byte, structural_fact_id;
             """;
         long fallbackTotalCount = 0;
-        var retainedIds = new List<string>(boundedLimit);
+        var retained = new List<(string Id, string PatternId, string Language, string Path)>(boundedLimit);
         Func<string, bool> pathMatches = PatternPathGlobMatcher.Compile(pathGlob);
         using (SqliteDataReader reader = command.ExecuteReader())
         {
@@ -986,30 +968,39 @@ public sealed class PatternFactsReader
                     continue;
 
                 fallbackTotalCount++;
-                if (retainedIds.Count < boundedLimit)
-                    retainedIds.Add(reader.GetString(0));
+                if (retained.Count < boundedLimit)
+                    retained.Add((reader.GetString(0), reader.GetString(2), reader.GetString(3), reader.GetString(1)));
             }
         }
 
-        if (retainedIds.Count == 0)
+        if (retained.Count == 0)
             return new PatternMatchResult(fallbackTotalCount, []);
 
         SqliteConnection connection = command.Connection
             ?? throw new InvalidOperationException("patterns fallback query has no SQLite connection.");
         using SqliteCommand payload = connection.CreateCommand();
         payload.Transaction = command.Transaction;
-        var idParams = new string[retainedIds.Count];
-        for (int i = 0; i < retainedIds.Count; i++)
+        var wanted = new string[retained.Count];
+        for (int i = 0; i < retained.Count; i++)
         {
-            idParams[i] = $"$retained_{i}";
-            payload.Parameters.AddWithValue(idParams[i], retainedIds[i]);
+            wanted[i] = $"($id_{i}, $pattern_{i}, $language_{i}, $path_{i})";
+            payload.Parameters.AddWithValue($"$id_{i}", retained[i].Id);
+            payload.Parameters.AddWithValue($"$pattern_{i}", retained[i].PatternId);
+            payload.Parameters.AddWithValue($"$language_{i}", retained[i].Language);
+            payload.Parameters.AddWithValue($"$path_{i}", retained[i].Path);
         }
         payload.CommandText = $"""
-            SELECT structural_fact_id, pattern_id, language, path, capture_name, node_kind,
-                   containing_symbol_id, start_line, start_column, end_line, end_column,
-                   start_byte, end_byte, confidence, metadata_json
-            FROM structural_facts
-            WHERE structural_fact_id IN ({string.Join(", ", idParams)});
+            WITH wanted(fact_id, pattern_id, language, path) AS (VALUES {string.Join(", ", wanted)})
+            SELECT fact.structural_fact_id, fact.pattern_id, fact.language, fact.path,
+                   fact.capture_name, fact.node_kind, fact.containing_symbol_id,
+                   fact.start_line, fact.start_column, fact.end_line, fact.end_column,
+                   fact.start_byte, fact.end_byte, fact.confidence, fact.metadata_json
+            FROM wanted
+            JOIN structural_facts AS fact
+                ON fact.pattern_id = wanted.pattern_id
+               AND fact.language = wanted.language
+               AND fact.path = wanted.path
+               AND fact.structural_fact_id = wanted.fact_id;
             """;
         var rowsById = new Dictionary<string, PatternMatchRow>(StringComparer.Ordinal);
         using (SqliteDataReader reader = payload.ExecuteReader())
@@ -1023,7 +1014,7 @@ public sealed class PatternFactsReader
 
         return new PatternMatchResult(
             fallbackTotalCount,
-            retainedIds.Select(id => rowsById[id]).ToArray());
+            retained.Select(fact => rowsById[fact.Id]).ToArray());
     }
 
     private static List<string> AddSearchFilters(

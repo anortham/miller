@@ -159,6 +159,10 @@ Use this path when your MCP client does not use Miller's plugin package.
    .\miller-1.30.0-x86_64-pc-windows-msvc\miller.exe version
    ```
 
+   On Windows, `julie-extract.exe` needs the Microsoft Visual C++ 2015-2022 Redistributable (x64). Most
+   machines already have it. If a scan fails because `VCRUNTIME140_1.dll` was not found, install it from
+   <https://aka.ms/vs/17/release/vc_redist.x64.exe>.
+
 3. Point your MCP client at the extracted binary (see [MCP configuration](#mcp-configuration)).
 
 Keep the extracted directory together. Each archive extracts to a versioned top-level directory such as
@@ -258,7 +262,7 @@ path to stderr.
 
 ## Source checkout
 
-Source builds pin Julie 3.13.0 and use standalone workspace artifacts. Existing store-backed
+Source builds pin Julie 3.17.1 and use standalone workspace artifacts. Existing store-backed
 workspaces follow the [Julie 3.x migration guide](julie-3-migration.md). Stop older Miller
 processes before switching builds.
 

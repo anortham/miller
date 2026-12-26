@@ -1,5 +1,4 @@
-using System.Text;
-using System.Text.RegularExpressions;
+using Miller.Core.Search;
 using Miller.Indexing;
 
 namespace Miller.Server.Hosting;
@@ -230,7 +229,7 @@ internal static class WorkspaceIgnorePolicy
     private readonly struct IgnoreRule
     {
         private readonly string _baseDirectory;
-        private readonly Regex _regex;
+        private readonly PathGlob _glob;
         private readonly bool _containsSlash;
 
         public IgnoreRule(string baseDirectory, string pattern, bool negated, bool directoryOnly)
@@ -245,7 +244,7 @@ internal static class WorkspaceIgnorePolicy
                 normalized = normalized[1..];
 
             _containsSlash = normalized.Contains('/', StringComparison.Ordinal);
-            _regex = new Regex("^" + GlobToRegex(normalized) + "$", RegexOptions.CultureInvariant);
+            _glob = new PathGlob(normalized);
         }
 
         public bool Negated { get; }
@@ -265,7 +264,7 @@ internal static class WorkspaceIgnorePolicy
             {
                 foreach (string segment in segments)
                 {
-                    if (_regex.IsMatch(segment))
+                    if (_glob.IsMatch(segment))
                         return true;
                 }
                 return false;
@@ -273,11 +272,11 @@ internal static class WorkspaceIgnorePolicy
 
             foreach (string prefix in PathPrefixes(relative))
             {
-                if (_regex.IsMatch(prefix))
+                if (_glob.IsMatch(prefix))
                     return true;
             }
 
-            return DirectoryOnly && _regex.IsMatch(relative.TrimEnd('/'));
+            return DirectoryOnly && _glob.IsMatch(relative.TrimEnd('/'));
         }
 
         private static IEnumerable<string> PathPrefixes(string relative)
@@ -297,37 +296,6 @@ internal static class WorkspaceIgnorePolicy
         {
             string relative = Path.GetRelativePath(baseDirectory, Path.GetFullPath(fullPath));
             return relative.Replace('\\', '/').Trim('/');
-        }
-
-        private static string GlobToRegex(string pattern)
-        {
-            var sb = new StringBuilder(pattern.Length * 2);
-            for (int i = 0; i < pattern.Length; i++)
-            {
-                char c = pattern[i];
-                if (c == '*')
-                {
-                    bool globstar = i + 1 < pattern.Length && pattern[i + 1] == '*';
-                    if (globstar)
-                    {
-                        sb.Append(".*");
-                        i++;
-                    }
-                    else
-                    {
-                        sb.Append("[^/]*");
-                    }
-                }
-                else if (c == '?')
-                {
-                    sb.Append("[^/]");
-                }
-                else
-                {
-                    sb.Append(Regex.Escape(c.ToString()));
-                }
-            }
-            return sb.ToString();
         }
     }
 

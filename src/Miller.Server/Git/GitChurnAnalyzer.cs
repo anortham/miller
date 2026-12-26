@@ -114,6 +114,10 @@ public static class GitChurnAnalyzer
         }
     }
 
+    /// <summary>
+    /// Symbols whose lines a change touches. A namespace is a container that can span a whole file, so it would
+    /// repeat every change its members already report. A change outside every member falls back to the file.
+    /// </summary>
     private static IEnumerable<IndexedSymbol> SymbolsIntersecting(
         IReadOnlyList<IndexedSymbol> symbols,
         IReadOnlyList<LineRange> ranges)
@@ -130,6 +134,8 @@ public static class GitChurnAnalyzer
         for (var i = 0; i < ordered.Length; i++)
         {
             IndexedSymbol symbol = ordered[i];
+            if (string.Equals(symbol.Kind, "namespace", StringComparison.Ordinal))
+                continue;
             int endLine = ImpliedEndLine(ordered, i);
             if (ranges.Any(range => Intersects(symbol.StartLine, endLine, range)))
                 yield return symbol;

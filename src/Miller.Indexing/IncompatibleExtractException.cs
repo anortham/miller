@@ -16,8 +16,14 @@ public sealed class IncompatibleExtractException : Exception
     /// </summary>
     public int? ExitCode { get; }
 
+    /// <summary>julie-extract's refusal to write into an artifact an older schema produced.</summary>
+    public const string SchemaMigrationRequired = "schema_migration_required";
+
     /// <summary>The structured julie-extract error code when this refusal came from a subprocess report.</summary>
     public string? ReasonCode { get; }
+
+    /// <summary>True when a newer julie-extract wrote the artifact, so the remedy is to upgrade Miller, not to rebuild.</summary>
+    public bool ArtifactIsNewer { get; init; }
 
     public IncompatibleExtractException(string message) : base(message)
     {

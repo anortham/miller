@@ -5,6 +5,7 @@ using Miller.Indexing.Reads;
 using Miller.Indexing.Store;
 using Miller.Tests.Support;
 using Miller.Server;
+using Miller.Server.Hosting;
 using Miller.Server.Telemetry;
 using Miller.Tests.Indexing;
 using Xunit;
@@ -21,6 +22,23 @@ namespace Miller.Tests.Server;
 /// </summary>
 public sealed class IndexBootstrapServiceTests
 {
+    private sealed class BypassedScanFailurePolicy : IScanFailurePolicy
+    {
+        public List<ScanIntent> Evaluated { get; } = [];
+
+        public ScanAttemptDecision Evaluate(ScanIntent intent, bool bypassBackoff = false)
+        {
+            Assert.True(bypassBackoff);
+            Evaluated.Add(intent);
+            return new ScanAttemptDecision(true, intent, null, false, null, 0);
+        }
+
+        public void RecordSuccess(ScanIntent completed) { }
+        public void RecordDowngradedServe() { }
+        public void RecordFailure(ScanIntent intent, int? exitCode, int jobs) { }
+        public ScanFailureRecord? Read() => null;
+    }
+
     [Fact]
     public void ReadyStoreBootstrapUsesTheCallerProducerForOneReadLifetime()
     {
@@ -598,6 +616,111 @@ public sealed class IndexBootstrapServiceTests
             try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
         }
     }
+
+    [Fact]
+    public void ReadBootstrapScanDecision_ArtifactLockedByAnotherScan_ScansWithoutForcing()
+    {
+        using var fx = JulieDbFixture.CreateDefault();
+        using var scan = new SqliteConnection($"Data Source={fx.DbPath};Pooling=False");
+        scan.Open();
+        using SqliteCommand exclusive = scan.CreateCommand();
+        exclusive.CommandText = "PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE;";
+        exclusive.ExecuteNonQuery();
+
+        var probe = IndexBootstrapService.ReadBootstrapScanDecision(fx.DbPath, "/work/repo");
+
+        Assert.Null(probe.ExistingRootPath);
+        Assert.True(probe.Decision.ShouldScan);
+        Assert.False(probe.Decision.Force);
+    }
+
+    [Fact]
+    public void RunScanWithSchemaHeal_DeltaRefusedForAnOldSchema_RebuildsOnce()
+    {
+        var policy = new BypassedScanFailurePolicy();
+        var forced = new List<bool>();
+        int heals = 0;
+
+        IndexBootstrapService.RunScanWithSchemaHeal(
+            policy,
+            policy.Evaluate(ScanIntent.IncrementalReconcile, bypassBackoff: true),
+            force: false,
+            (force, _) =>
+            {
+                forced.Add(force);
+                return force
+                    ? new ExtractReport(
+                        3, "ok", "scan", "full", null, null, null, null, null, [], [])
+                    : throw new IncompatibleExtractException(
+                        "old schema", 3, IncompatibleExtractException.SchemaMigrationRequired);
+            },
+            _ => heals++);
+
+        Assert.Equal([false, true], forced);
+        Assert.Equal(1, heals);
+        Assert.Equal(ScanIntent.SchemaHeal, policy.Evaluated[^1]);
+    }
+
+    [Theory]
+    [InlineData(false, "schema_incompatible")]
+    [InlineData(true, IncompatibleExtractException.SchemaMigrationRequired)]
+    public void RunScanWithSchemaHeal_OtherRefusals_Propagate(bool force, string reasonCode)
+    {
+        var policy = new BypassedScanFailurePolicy();
+        int scans = 0;
+
+        Assert.Throws<IncompatibleExtractException>(() => IndexBootstrapService.RunScanWithSchemaHeal(
+            policy,
+            policy.Evaluate(ScanIntent.IncrementalReconcile, bypassBackoff: true),
+            force,
+            (_, _) =>
+            {
+                scans++;
+                throw new IncompatibleExtractException("refused", 3, reasonCode);
+            },
+            _ => { }));
+
+        Assert.Equal(1, scans);
+    }
+
+    [Fact]
+    public void LoadOrDefer_IncompatibleArtifact_DefersOnlyWhenTheRebuildWasSkipped()
+    {
+        static string Load() => throw new IncompatibleExtractException("schema 7");
+
+        Assert.Throws<IncompatibleExtractException>(() => IndexBootstrapService.LoadOrDefer(Load, healDeferral: null));
+        SchemaHealDeferredException deferred = Assert.Throws<SchemaHealDeferredException>(
+            () => IndexBootstrapService.LoadOrDefer(Load, "the lock is busy."));
+        Assert.Contains("the lock is busy.", deferred.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DescribeSupersededHeal_ReadsTheArtifactAgain()
+    {
+        using var healed = JulieDbFixture.CreateDefault();
+        using var stale = JulieDbFixture.Create(
+            MillerExtractContract.ExpectedSchemaVersion - 1, JulieDbFixture.PinnedContract, []);
+        using var newer = JulieDbFixture.Create(
+            MillerExtractContract.ExpectedSchemaVersion + 1, JulieDbFixture.PinnedContract, []);
+        stale.SetArtifactMetadata("binary_version", "3.7.2");
+        newer.SetArtifactMetadata("binary_version", "4.0.0");
+
+        Assert.Contains(
+            "already rebuilt",
+            IndexBootstrapService.DescribeSupersededHeal(healed.DbPath, "3.17.0"),
+            StringComparison.Ordinal);
+        Assert.Null(IndexBootstrapService.DescribeSupersededHeal(stale.DbPath, "3.17.0"));
+        Assert.NotNull(IndexBootstrapService.DescribeSupersededHeal(newer.DbPath, "3.17.0"));
+    }
+
+    [Theory]
+    [InlineData("3.17.0", "3.7.2", true)]
+    [InlineData("3.17.0", "3.17.0", true)]
+    [InlineData("3.17.0", null, true)]
+    [InlineData(null, "3.17.0", true)]
+    [InlineData("3.7.2", "3.17.0", false)]
+    public void DescribeExtractorDowngrade_RefusesOnlyAnOlderExtractor(string? own, string? artifact, bool allowed) =>
+        Assert.Equal(allowed, IndexBootstrapService.DescribeExtractorDowngrade(own, artifact) is null);
 
     [Fact]
     public void ReadBootstrapScanDecision_ArtifactRecordsAnotherRoot_ForceRebindsAndReportsThatRoot()

@@ -110,11 +110,13 @@ public sealed record ToolDiagnostic(
                     "reader_admission_busy",
                     "Store reader admission is temporarily busy. Retry the same call after the active store operation completes.",
                     [new ToolDiagnosticAction("retry the same call", "wait for store reader admission")]),
-            IncompatibleExtractException =>
+            IncompatibleExtractException incompatible =>
                 Corruption(
                     "schema_incompatible",
                     exception.Message,
-                    [new ToolDiagnosticAction("workspace(operation=\"health\")", "inspect extraction compatibility")]),
+                    [incompatible.ArtifactIsNewer
+                        ? new ToolDiagnosticAction("upgrade Miller", "a newer Miller build wrote this index")
+                        : new ToolDiagnosticAction("workspace(operation=\"full\")", "rebuild the index from source")]),
             InvalidDataException =>
                 Corruption(
                     "artifact_corrupt",

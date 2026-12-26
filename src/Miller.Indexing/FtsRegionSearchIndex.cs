@@ -205,12 +205,13 @@ public sealed class FtsRegionSearchIndex : IRegionSearchIndex
             if (matchedTerms != distinctTerms.Count || score <= 0.0)
                 continue;
 
+            (int lineOffset, int textOffset) = BestMatchingLine(region.RawText, distinctTerms);
             hits.Add(new RegionSearchHit(
                 region.Path,
                 score,
-                region.StartLine,
+                region.StartLine + lineOffset,
                 region.Kind,
-                MakeSnippet(region.RawText),
+                MakeSnippet(region.RawText[textOffset..]),
                 region.RawText,
                 region.RegionId,
                 region.ContainingSymbolId,
@@ -502,6 +503,37 @@ public sealed class FtsRegionSearchIndex : IRegionSearchIndex
     }
 
     private static string QuoteFts(string term) => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    /// <summary>
+    /// The first line that holds the most distinct query terms. One region can span a whole comment block, so its
+    /// first line is not where the match is.
+    /// </summary>
+    private static (int LineOffset, int TextOffset) BestMatchingLine(string rawText, List<string> distinctTerms)
+    {
+        var best = (LineOffset: 0, TextOffset: 0);
+        int bestMatches = 0;
+        var tokens = new List<string>(16);
+        int lineStart = 0;
+        for (int line = 0; lineStart < rawText.Length; line++)
+        {
+            int newline = rawText.IndexOf('\n', lineStart);
+            int lineEnd = newline < 0 ? rawText.Length : newline;
+            tokens.Clear();
+            CodeTokenizer.Tokenize(rawText.AsSpan(lineStart, lineEnd - lineStart), tokens);
+            int matches = distinctTerms.Count(tokens.Contains);
+            if (matches > bestMatches)
+            {
+                best = (line, lineStart);
+                bestMatches = matches;
+                if (matches == distinctTerms.Count)
+                    break;
+            }
+
+            lineStart = lineEnd + 1;
+        }
+
+        return best;
+    }
 
     private static string MakeSnippet(string rawText)
     {

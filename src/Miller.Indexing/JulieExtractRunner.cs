@@ -570,7 +570,17 @@ public sealed class JulieExtractRunner
         ExtractSupervision supervision = ExtractSupervisionPolicy.For(absDb);
 
         if (!force || ForceScanInPlace())
-            return Run(BuildScanArgs(absDb, absRoot, force, resolvedJobs, ignoreFiles, supervision, level));
+        {
+            try
+            {
+                return Run(BuildScanArgs(absDb, absRoot, force, resolvedJobs, ignoreFiles, supervision, level));
+            }
+            catch (IncompatibleExtractException ex)
+                when (force && ex.ReasonCode == IncompatibleExtractException.SchemaMigrationRequired)
+            {
+                throw ExplainInPlaceRefusal(ex);
+            }
+        }
 
         // Full rebuild: extract into a fresh sibling DB (bulk-insert fast, invisible to readers), then promote.
         // Callers hold Miller's single-writer lock, so the deterministic rebuild path cannot be contended; a
@@ -601,6 +611,12 @@ public sealed class JulieExtractRunner
     // merge-into-the-live-DB behavior, e.g. when the .miller directory cannot hold two artifacts at once.
     private static bool ForceScanInPlace() =>
         Environment.GetEnvironmentVariable("MILLER_FULL_REBUILD_INPLACE") == "1";
+
+    internal static IncompatibleExtractException ExplainInPlaceRefusal(IncompatibleExtractException refusal) => new(
+        refusal.Message + " MILLER_FULL_REBUILD_INPLACE=1 makes a full rebuild write into the old index, which " +
+        "julie-extract refuses after a schema change. Unset it, then run `workspace full`.",
+        refusal.ExitCode,
+        refusal.ReasonCode);
 
     /// <summary>Run <c>julie-extract info</c> (read-only, no flock) and return the parsed report.</summary>
     public ExtractReport Info(string db)

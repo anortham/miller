@@ -25,7 +25,7 @@ only daemon start. Set `MILLER_CT=off` for a permanent zero-work switch. The ext
 layer ([`julie-extractors`](https://github.com/anortham/julie-extractors)) is hand-written across all
 [supported languages](#supported-languages), so it reaches structure shell search cannot: framework route facts across ~25
 framework families, dependency-injection registrations as real graph edges, partial classes linked
-across files, SQL DDL/DML shapes, and owned grammar forks (Razor, T-SQL, C#) where the ecosystem had
+across files, SQL DDL/DML shapes, and owned grammar forks (Razor, T-SQL) where the ecosystem had
 gaps. The full argument is
 [hand-written extractors, not query files](https://anortham.github.io/julie-extractors/extractors.html).
 
@@ -183,8 +183,8 @@ or registered root path. The CLI also accepts `current` and `primary` and adds `
 
 ## Supported languages
 
-Miller indexes what the pinned extractor parses. Source builds pin
-`julie-extract` 3.13.0. The v1.30.0 release bundles 3.7.2. Both support **42 languages**,
+Miller indexes what the pinned extractor parses. Miller v1.31.0 and source builds pin
+`julie-extract` 3.17.1, which supports **42 languages**,
 including these file types:
 
 - **Systems and compiled:** Rust (`.rs`), C (`.c`, `.h`), C++ (`.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`,
@@ -357,7 +357,7 @@ MCP client (Claude Code / Cursor / Codex / Antigravity)
 
 Design choices that follow from this:
 
-- Source builds use julie-extract 3.13.0 and a standalone `.miller/symbols.db` per checkout. Julie 3.x
+- Miller v1.31.0 and source builds use julie-extract 3.17.1 and a standalone `.miller/symbols.db` per checkout. Julie 3.x
   removed the family-store commands. Older store-backed workspaces rebuild from source before
   switching, preserving imported content and the original shared store. See the
   [Julie 3.x migration guide](docs/julie-3-migration.md).

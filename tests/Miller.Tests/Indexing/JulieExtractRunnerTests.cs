@@ -417,6 +417,18 @@ public sealed class JulieExtractRunnerTests
     }
 
     [Fact]
+    public void ExplainInPlaceRefusal_NamesTheVariableAndKeepsTheRefusalCodes()
+    {
+        IncompatibleExtractException explained = JulieExtractRunner.ExplainInPlaceRefusal(
+            new IncompatibleExtractException("refused.", 3, IncompatibleExtractException.SchemaMigrationRequired));
+
+        Assert.StartsWith("refused.", explained.Message, StringComparison.Ordinal);
+        Assert.Contains("MILLER_FULL_REBUILD_INPLACE", explained.Message, StringComparison.Ordinal);
+        Assert.Equal(3, explained.ExitCode);
+        Assert.Equal(IncompatibleExtractException.SchemaMigrationRequired, explained.ReasonCode);
+    }
+
+    [Fact]
     public void Interpret_Exit3_RootMismatch_ThrowsIncompatibleExtract()
     {
         const string rootMismatch = """

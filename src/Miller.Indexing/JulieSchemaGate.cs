@@ -36,23 +36,23 @@ internal static class JulieSchemaGate
 
         long schemaVersion = ReadSchemaVersion(connection);
         if (schemaVersion != MillerExtractContract.ExpectedSchemaVersion)
-            throw new IncompatibleExtractException(ExtractVersionMismatch.BuildMessage(
+            throw ExtractVersionMismatch.Refuse(
                 kind: "schema",
                 actual: schemaVersion.ToString(CultureInfo.InvariantCulture),
                 expected: MillerExtractContract.ExpectedSchemaVersion.ToString(CultureInfo.InvariantCulture),
                 isNewer: schemaVersion > MillerExtractContract.ExpectedSchemaVersion,
                 schemaVersion,
-                contractVersionForMessage: null));
+                contractVersionForMessage: null);
 
         long contractVersion = ReadContractVersion(connection);
         if (contractVersion != MillerExtractContract.ExpectedExtractContractVersion)
-            throw new IncompatibleExtractException(ExtractVersionMismatch.BuildMessage(
+            throw ExtractVersionMismatch.Refuse(
                 kind: "extract_contract_version",
                 actual: contractVersion.ToString(CultureInfo.InvariantCulture),
                 expected: MillerExtractContract.ExpectedExtractContractVersion.ToString(CultureInfo.InvariantCulture),
                 isNewer: contractVersion > MillerExtractContract.ExpectedExtractContractVersion,
                 schemaVersion,
-                contractVersionForMessage: contractVersion));
+                contractVersionForMessage: contractVersion);
 
         string hashAlgorithm = ReadRequiredMetadataValue(
             connection, "hash_algorithm", $"'{MillerExtractContract.ExpectedHashAlgorithm}'");

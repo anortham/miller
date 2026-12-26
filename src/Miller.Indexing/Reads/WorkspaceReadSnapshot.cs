@@ -79,12 +79,15 @@ public sealed record WorkspaceReadSnapshot(
             ArtifactOrStoreId,
             Freshness.ViewId ?? ViewId,
             Freshness.GenerationName ?? GenerationName)
-        : string.Join(
-            ':',
-            "ctgen1",
-            "artifact",
-            ArtifactOrStoreId,
-            MillerExtractContract.ExpectedHashAlgorithm);
+        : ArtifactGenerationIdentity(ArtifactOrStoreId);
+
+    /// <summary>The <see cref="IndexGenerationIdentity"/> of a standalone artifact, from its artifact id alone.</summary>
+    public static string ArtifactGenerationIdentity(string artifactId) => string.Join(
+        ':',
+        "ctgen1",
+        "artifact",
+        artifactId,
+        MillerExtractContract.ExpectedHashAlgorithm);
 
     public string IndexIdentity => Mode == WorkspaceReadMode.FamilyStore
         ? string.Join(

@@ -71,6 +71,30 @@ public sealed class BootstrapAdmissionRetryTests : IDisposable
     }
 
     [Fact]
+    public void ADeferredSchemaRebuildRetriesUntilTheBootstrapBinds()
+    {
+        string root = NewTempDirectory("schema-heal-retry-root");
+        string home = NewTempDirectory("schema-heal-retry-home");
+        using var bootstrap = NewBootstrap(home, TimeSpan.FromMilliseconds(20));
+        int runs = 0;
+        bootstrap.TestRunBootstrapOverride = canonicalRoot =>
+        {
+            if (Interlocked.Increment(ref runs) == 1)
+            {
+                throw new SchemaHealDeferredException(
+                    "waiting for the older leader", new IncompatibleExtractException("schema 7"));
+            }
+
+            Bind(bootstrap, canonicalRoot, home);
+        };
+
+        bootstrap.BootstrapForRoot(root, WorkspaceBindingResolver.WorkspaceSource.Cwd);
+
+        Assert.True(WaitUntil(() => bootstrap.IsBound));
+        Assert.Equal(2, Volatile.Read(ref runs));
+    }
+
+    [Fact]
     public void ADeterministicBootstrapFailureStaysTerminal()
     {
         string root = NewTempDirectory("terminal-root");

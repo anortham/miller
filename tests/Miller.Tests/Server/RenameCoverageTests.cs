@@ -395,6 +395,41 @@ public sealed class RenameCoverageTests : IDisposable
     }
 
     [Fact]
+    public void NotRenamedMentions_DocCommentBlock_CountsEachLineAndOnlyCrefsThatNameTheSymbol()
+    {
+        const string doc =
+            "/// <summary>\n/// Total is described here.\n/// See <see cref=\"Other\"/> for Total notes.\n" +
+            "/// See <see cref=\"OrderService.Total\"/>.\n/// </summary>\n";
+        using var fx = JulieDbFixture.CreateForEdit(resolveReferenceTargets: true);
+        fx.ExecuteWrite($"""
+            INSERT INTO files (file_id, path, language, content_hash, content_bytes, line_count, indexed_at,
+                               last_revision_id, status)
+            SELECT 'doc-file', 'docs/Notes.cs', language, content_hash, {doc.Length}, 5, indexed_at,
+                   last_revision_id, status
+            FROM files WHERE path = 'billing/Invoice.cs';
+            INSERT INTO source_regions (
+                source_region_id, file_id, path, language, kind,
+                start_line, start_column, end_line, end_column, start_byte, end_byte)
+            VALUES ('doc-region', 'doc-file', 'docs/Notes.cs', 'csharp', 'doc_comment', 1, 0, 5, 0, 0, {doc.Length});
+            """);
+        LayFiles(new Dictionary<string, string>(EditFixtureFiles, StringComparer.Ordinal) { ["docs/Notes.cs"] = doc });
+
+        var result = Build(fx).Execute(Req("rename_symbol", "OrderService.Total") with
+        {
+            NewText = "GrandTotal",
+            Format = "json",
+        });
+
+        using var json = JsonDocument.Parse(result.Output);
+        JsonElement mentions = json.RootElement.GetProperty("rename_evidence").GetProperty("not_renamed_mentions");
+        Assert.Equal(1, mentions.GetProperty("xml_cref_count").GetInt32());
+        Assert.Equal(2, mentions.GetProperty("comment_count").GetInt32());
+        Assert.Equal(
+            [2, 3, 4],
+            mentions.GetProperty("samples").EnumerateArray().Select(sample => sample.GetProperty("line").GetInt32()));
+    }
+
+    [Fact]
     public void ExactMode_WithMalformedExcludeSites_RefusesWithMalformedExclusion()
     {
         using var fx = JulieDbFixture.CreateForEdit(resolveReferenceTargets: true);

@@ -59,6 +59,34 @@ public sealed class FtsRegionSearchIndexTests : IDisposable
     }
 
     [Fact]
+    public void Search_MultiLineRegion_ReportsTheLineWithTheMostQueryTerms()
+    {
+        WriteSearchDb(Region("doc-1", "doc_comment", "src/Doc.cs", 40,
+            "/// <summary>\n/// Mentions alpha only.\n/// Mentions alpha and bravo.\n/// </summary>"));
+
+        var index = FtsRegionSearchIndex.Open(_dbPath, expectedRevision: 7, LiveIdentity);
+        RegionSearchHit hit = Assert.Single(
+            index.Search("alpha bravo", new HashSet<string> { "doc_comment" }, limit: 10, excludeTests: false));
+
+        Assert.Equal(42, hit.Line);
+        Assert.StartsWith("/// Mentions alpha and bravo.", hit.Snippet, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Search_MatchBeyondTheSnippetLimit_StillShowsTheMatch()
+    {
+        string padding = string.Join('\n', Enumerable.Repeat("/// filler text that says nothing useful here", 12));
+        WriteSearchDb(Region("doc-1", "doc_comment", "src/Doc.cs", 1, padding + "\n/// The needle is here."));
+
+        var index = FtsRegionSearchIndex.Open(_dbPath, expectedRevision: 7, LiveIdentity);
+        RegionSearchHit hit = Assert.Single(
+            index.Search("needle", new HashSet<string> { "doc_comment" }, limit: 10, excludeTests: false));
+
+        Assert.Equal(13, hit.Line);
+        Assert.Contains("needle", hit.Snippet, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Search_StringLiteralKind_ReturnsStringLiteralRegion()
     {
         WriteSearchDb(

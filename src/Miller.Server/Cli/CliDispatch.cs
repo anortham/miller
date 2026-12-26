@@ -3109,7 +3109,7 @@ public static class CliDispatch
                 return 2;
             }
 
-            WorkspaceFacts facts = WorkspaceFactsAssembler.FromRegisteredRow(
+            WorkspaceFacts facts = WorkspaceFactsAssembler.FromRegisteredRowForLeader(
                 registry,
                 row,
                 WorkspaceRegisteredFactsProfile.CliStatus,
@@ -3123,7 +3123,7 @@ public static class CliDispatch
         WorkspaceRegistryRow? currentRow = FindCurrentWorkspaceRow(registry, ctx);
         if (currentRow is not null)
         {
-            WorkspaceFacts facts = WorkspaceFactsAssembler.FromRegisteredRow(
+            WorkspaceFacts facts = WorkspaceFactsAssembler.FromRegisteredRowForLeader(
                 registry,
                 currentRow,
                 WorkspaceRegisteredFactsProfile.CliStatus,

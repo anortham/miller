@@ -1,3 +1,5 @@
+using Miller.Core.Search;
+
 namespace Miller.Server.Tools;
 
 internal sealed class ToolSearchFilters
@@ -90,7 +92,7 @@ internal sealed class ToolSearchFilters
 
     private sealed class GlobMatcher
     {
-        private readonly GlobToken[] _tokens;
+        private readonly PathGlob _glob;
         private readonly bool _containsSlash;
 
         public GlobMatcher(string pattern)
@@ -98,7 +100,7 @@ internal sealed class ToolSearchFilters
             string normalized = NormalizePath(pattern);
             Pattern = normalized;
             _containsSlash = normalized.Contains('/', StringComparison.Ordinal);
-            _tokens = Compile(normalized);
+            _glob = new PathGlob(normalized);
         }
 
         public string Pattern { get; }
@@ -111,7 +113,7 @@ internal sealed class ToolSearchFilters
         public bool IsMatch(string path)
         {
             string normalized = NormalizePath(path);
-            if (Matches(normalized))
+            if (_glob.IsMatch(normalized))
                 return true;
             if (_containsSlash)
                 return false;
@@ -120,80 +122,9 @@ internal sealed class ToolSearchFilters
             if (lastSlash < 0)
                 return false;
             string basename = lastSlash >= 0 ? normalized[(lastSlash + 1)..] : normalized;
-            return Matches(basename);
+            return _glob.IsMatch(basename);
         }
 
         private static string NormalizePath(string path) => path.Replace('\\', '/').Trim();
-
-        private bool Matches(string path)
-        {
-            Span<bool> previous = path.Length <= 512
-                ? stackalloc bool[path.Length + 1]
-                : new bool[path.Length + 1];
-            Span<bool> current = path.Length <= 512
-                ? stackalloc bool[path.Length + 1]
-                : new bool[path.Length + 1];
-            previous.Clear();
-            previous[0] = true;
-
-            foreach (GlobToken token in _tokens)
-            {
-                current[0] = (token.Kind is GlobTokenKind.Star or GlobTokenKind.GlobStar) && previous[0];
-                for (int i = 1; i <= path.Length; i++)
-                {
-                    char value = path[i - 1];
-                    current[i] = token.Kind switch
-                    {
-                        GlobTokenKind.Literal => previous[i - 1] && token.Character == value,
-                        GlobTokenKind.Question => previous[i - 1] && value != '/',
-                        GlobTokenKind.Star => previous[i] || (value != '/' && current[i - 1]),
-                        GlobTokenKind.GlobStar => previous[i] || current[i - 1],
-                        _ => false,
-                    };
-                }
-
-                Span<bool> swap = previous;
-                previous = current;
-                current = swap;
-            }
-
-            return previous[path.Length];
-        }
-
-        private static GlobToken[] Compile(string pattern)
-        {
-            var tokens = new List<GlobToken>(pattern.Length);
-            for (int i = 0; i < pattern.Length; i++)
-            {
-                char value = pattern[i];
-                if (value == '*')
-                {
-                    bool globstar = i + 1 < pattern.Length && pattern[i + 1] == '*';
-                    tokens.Add(new GlobToken(globstar ? GlobTokenKind.GlobStar : GlobTokenKind.Star));
-                    if (globstar)
-                        i++;
-                }
-                else if (value == '?')
-                {
-                    tokens.Add(new GlobToken(GlobTokenKind.Question));
-                }
-                else
-                {
-                    tokens.Add(new GlobToken(GlobTokenKind.Literal, value));
-                }
-            }
-
-            return [.. tokens];
-        }
-
-        private enum GlobTokenKind
-        {
-            Literal,
-            Question,
-            Star,
-            GlobStar,
-        }
-
-        private readonly record struct GlobToken(GlobTokenKind Kind, char Character = '\0');
     }
 }

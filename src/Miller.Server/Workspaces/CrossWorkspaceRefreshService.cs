@@ -28,6 +28,7 @@ public sealed class CrossWorkspaceRefreshService
 {
     private static readonly TimeSpan DefaultLockBusyWait = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DefaultFullScanRequestWait = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan OlderLeaderYieldWait = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan DefaultLockBusyPollInterval = TimeSpan.FromMilliseconds(100);
 
     private readonly WorkspaceRegistry _registry;
@@ -56,6 +57,7 @@ public sealed class CrossWorkspaceRefreshService
     private readonly SymbolSearchSidecar _sidecar;
     private readonly ContentCorpusSidecar _contentSidecar;
     private readonly Func<string, LeadershipVerdict>? _eligibilityGate;
+    private readonly Func<string?>? _ownExtractorVersion;
     private readonly ScanGovernor _governor;
     private readonly TimeSpan _governorForceWait;
     private readonly Func<string, string, IScanFailurePolicy> _failurePolicyFor;
@@ -130,6 +132,7 @@ public sealed class CrossWorkspaceRefreshService
             governor: governor,
             storeClient: new JulieStoreClient(runner.BinaryPath),
             storeEnabled: storeEnabled,
+            ownExtractorVersion: runner.QueryVersion,
             requestIncrementalReconcile: LeaderScanRequestQueue.RequestIncrementalReconcile,
             readIncrementalReconcileCompletion: LeaderScanRequestQueue.TryReadIncrementalReconcileCompletion,
             phaseSink: new LoggingIndexerPhaseSink(logger ?? NullLogger<CrossWorkspaceRefreshService>.Instance))
@@ -162,7 +165,8 @@ public sealed class CrossWorkspaceRefreshService
         Func<bool>? storeEnabled = null,
         Action<string>? deleteStorePointer = null,
         Func<string, string, IJulieStoreClient, IDisposable?, StoreRollbackExportResult>? exportStoreRollback = null,
-        IIndexerPhaseSink? phaseSink = null)
+        IIndexerPhaseSink? phaseSink = null,
+        Func<string?>? ownExtractorVersion = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(scan);
@@ -202,6 +206,7 @@ public sealed class CrossWorkspaceRefreshService
         _sidecar = sidecar;
         _contentSidecar = contentSidecar ?? new ContentCorpusSidecar();
         _eligibilityGate = eligibilityGate;
+        _ownExtractorVersion = ownExtractorVersion;
         // Default = OFF, so no fast test ever opens a lease under the real user-global ~/.miller.
         _governor = governor ?? ScanGovernor.Disabled();
         _governorForceWait = governorForceWait ?? ScanGovernor.WaitFromEnvironment();
@@ -305,7 +310,11 @@ public sealed class CrossWorkspaceRefreshService
             ?? throw new InvalidOperationException(
                 $"Cannot determine the .miller directory for index DB path '{row.IndexDbPath}'.");
 
-        using IDisposable? lease = _acquireLock(millerDir);
+        bool olderLeaderStayed = false;
+        using IDisposable? lease = _acquireLock(millerDir)
+            ?? (useStore ? null : TakeOverFromOlderLeader(row, millerDir, out olderLeaderStayed));
+        if (olderLeaderStayed)
+            return UnreadableLeaderIndexResult(row, millerDir, total);
         if (lease is null)
             return WaitForExternalRevision(row, force, millerDir, total, useStore, requireNewReconcile);
 
@@ -432,7 +441,7 @@ public sealed class CrossWorkspaceRefreshService
                     !useStore
                     && intent == ScanIntent.IncrementalReconcile
                     && attempt.EffectiveIntent == ScanIntent.IncrementalReconcile
-                    && ex.ReasonCode == "schema_migration_required")
+                    && ex.ReasonCode == IncompatibleExtractException.SchemaMigrationRequired)
                 {
                     attempt = failurePolicy.Evaluate(ScanIntent.SchemaHeal, bypassBackoff);
                     if (!attempt.Attempt)
@@ -801,6 +810,58 @@ public sealed class CrossWorkspaceRefreshService
         }
     }
 
+    /// <summary>
+    /// An older leader can only write an index that this build cannot read, so a scan request to it never helps.
+    /// Ask it to step down instead, and take the writer lock when it does. Null leaves the normal lock-busy wait
+    /// in charge, unless <paramref name="olderLeaderStayed"/> says that the leader kept the lock.
+    /// </summary>
+    private IDisposable? TakeOverFromOlderLeader(
+        WorkspaceRegistryRow row, string millerDir, out bool olderLeaderStayed)
+    {
+        olderLeaderStayed = false;
+        if (_ownExtractorVersion is null || !IsFromOlderExtractor(row.IndexDbPath))
+            return null;
+
+        try
+        {
+            if (Hosting.IndexerLeadershipCoordinator.RequestYieldFromOlderLeader(
+                    millerDir, row.WorkspaceId, _ownExtractorVersion()) is null)
+            {
+                return null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+
+        DateTimeOffset deadline = _utcNow() + OlderLeaderYieldWait;
+        while (_utcNow() < deadline)
+        {
+            _sleep(_lockBusyPollInterval);
+            if (_acquireLock(millerDir) is { } lease)
+                return lease;
+        }
+
+        olderLeaderStayed = IsFromOlderExtractor(row.IndexDbPath);
+        return null;
+    }
+
+    private WorkspaceRefreshResult UnreadableLeaderIndexResult(
+        WorkspaceRegistryRow row, string millerDir, Stopwatch total) => new(
+        WorkspaceRefreshStatus.LockBusy,
+        row.WorkspaceId,
+        row.CanonicalRoot,
+        row.IndexDbPath,
+        row.LastRevision,
+        Scanned: false,
+        WarningText: UnreadableLeaderIndexWarning + " " + DescribeLockHolder(millerDir),
+        TotalDuration: total.Elapsed,
+        ArtifactId: TryReadArtifactId(row, useStore: false));
+
+    private static bool IsFromOlderExtractor(string indexDbPath) =>
+        IncompatibilityOf(indexDbPath) is { ArtifactIsNewer: false };
+
     private WorkspaceRefreshResult WaitForExternalRevision(
         WorkspaceRegistryRow row,
         bool force,
@@ -871,6 +932,7 @@ public sealed class CrossWorkspaceRefreshService
         DateTimeOffset deadline = _utcNow() + wait;
 
         bool unconfirmedForceAdvance = false;
+        bool unreadableRebuild = false;
         while (_utcNow() < deadline)
         {
             if (!force && incrementalReceipt is not null)
@@ -906,6 +968,12 @@ public sealed class CrossWorkspaceRefreshService
                                 StringComparison.Ordinal))
                         {
                             RemovePendingIncrementalReconcile(row.WorkspaceId, incrementalReceipt);
+                            if (!useStore && IsIncompatible(row.IndexDbPath))
+                            {
+                                requestWarning = UnreadableLeaderIndexWarning;
+                                break;
+                            }
+
                             _registry.MarkScanned(row.WorkspaceId, completedRevision, _utcNow());
                             bool unchanged = completedRevision == baseline
                                 && string.Equals(baselineGeneration, currentGeneration, StringComparison.Ordinal);
@@ -958,7 +1026,8 @@ public sealed class CrossWorkspaceRefreshService
                     || (latest > baseline && (!force || baselineArtifactId is null));
                 if (force && !confirmed && latest > baseline)
                     unconfirmedForceAdvance = true;
-                if (confirmed)
+                unreadableRebuild = confirmed && !useStore && IsIncompatible(row.IndexDbPath);
+                if (confirmed && !unreadableRebuild)
                 {
                     _registry.MarkScanned(row.WorkspaceId, latest, _utcNow());
                     return new WorkspaceRefreshResult(
@@ -994,7 +1063,9 @@ public sealed class CrossWorkspaceRefreshService
 
         string warning = (requestWarning ??
             (force
-                ? unconfirmedForceAdvance
+                ? unreadableRebuild
+                    ? UnreadableLeaderIndexWarning
+                    : unconfirmedForceAdvance
                     ? "Target workspace indexer lock is busy; the leader advanced the index while we waited but " +
                       "did not replace the artifact, so the requested full rebuild was likely served as a " +
                       "downgraded delta under scan-failure backoff and is still owed (see workspace status " +
@@ -1006,7 +1077,7 @@ public sealed class CrossWorkspaceRefreshService
 
         bool isLeaderAlive = Hosting.LeaderIdentityFile.TryRead(millerDir) is { } leader
             && Hosting.LeaderIdentityFile.IsProcessAlive(leader);
-        bool queued = requestWarning is null && isLeaderAlive && (force ? !unconfirmedForceAdvance : incrementalReceipt is not null);
+        bool queued = requestWarning is null && isLeaderAlive && (force ? !unconfirmedForceAdvance && !unreadableRebuild : incrementalReceipt is not null);
 
         return new WorkspaceRefreshResult(
             queued ? WorkspaceRefreshStatus.Queued : WorkspaceRefreshStatus.LockBusy,
@@ -1018,6 +1089,30 @@ public sealed class CrossWorkspaceRefreshService
             WarningText: warning,
             TotalDuration: total.Elapsed,
             ArtifactId: TryReadArtifactId(row, useStore));
+    }
+
+    private const string UnreadableLeaderIndexWarning =
+        "Target workspace indexer lock is busy; the leader writes the index with a different julie-extract " +
+        "version, so this Miller build cannot read it. Close the other Miller sessions for this workspace, " +
+        "then retry.";
+
+    private static bool IsIncompatible(string indexDbPath) => IncompatibilityOf(indexDbPath) is not null;
+
+    private static IncompatibleExtractException? IncompatibilityOf(string indexDbPath)
+    {
+        try
+        {
+            SqliteSymbolReader.VerifyCompatible(indexDbPath);
+            return null;
+        }
+        catch (IncompatibleExtractException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException)
+        {
+            return null;
+        }
     }
 
     private void RemovePendingIncrementalReconcile(
@@ -1111,9 +1206,14 @@ public sealed class CrossWorkspaceRefreshService
     private string? TryReadIndexGenerationIdentity(WorkspaceRegistryRow row, bool useStore)
     {
         if (!useStore)
-            return TryReadArtifactId(row, useStore: false);
+            return TryReadArtifactGenerationIdentity(row);
         return TryReadStoreProbe(row)?.IndexGenerationIdentity;
     }
+
+    private string? TryReadArtifactGenerationIdentity(WorkspaceRegistryRow row) =>
+        TryReadArtifactId(row, useStore: false) is { } artifactId && !string.IsNullOrWhiteSpace(artifactId)
+            ? WorkspaceReadSnapshot.ArtifactGenerationIdentity(artifactId)
+            : null;
 
     private bool TryReadCurrentWitness(
         WorkspaceRegistryRow row,
@@ -1142,8 +1242,8 @@ public sealed class CrossWorkspaceRefreshService
             return false;
         }
 
-        indexGenerationIdentity = TryReadArtifactId(row, useStore: false);
-        return !string.IsNullOrWhiteSpace(indexGenerationIdentity);
+        indexGenerationIdentity = TryReadArtifactGenerationIdentity(row);
+        return indexGenerationIdentity is not null;
     }
 
     private long ReadLatestRevision(WorkspaceRegistryRow row, bool useStore)

@@ -229,12 +229,12 @@ public sealed class RevisionFactCacheLeaseTests
                 () =>
                 {
                     rev1Started.Set();
-                    rev1Blocker.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                    rev1Blocker.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
                     return fixture.OpenRead();
                 },
                 fixture.Visibility()));
 
-        rev1Started.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(rev1Started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         // While rev-1 is in flight, install rev-2
         fixture.AddSymbol(2, "b", "Beta", "class", "a.cs");
@@ -282,14 +282,14 @@ public sealed class RevisionFactCacheLeaseTests
         {
             if (Interlocked.Increment(ref opens) == 1)
                 started.Set();
-            blocker.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            blocker.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
             return fixture.OpenRead();
         };
 
         Task<RevisionFactCacheLease> task1 = Task.Run(() =>
             store.Acquire("ws-coalesce", "rev-1", blockingOpen, fixture.Visibility()));
 
-        started.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         Task<RevisionFactCacheLease> task2 = Task.Run(() =>
             store.Acquire("ws-coalesce", "rev-1", blockingOpen, fixture.Visibility()));
@@ -379,13 +379,13 @@ public sealed class RevisionFactCacheLeaseTests
                 () =>
                 {
                     advanceStarted.Set();
-                    advanceBlocker.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                    advanceBlocker.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
                     return fixture.OpenRead();
                 },
                 fixture.Visibility());
         });
 
-        advanceStarted.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(advanceStarted.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         // 3. While advance is blocked in openRead, the previous cache must be tracked as evicted-held
         CacheResourceSnapshot inFlight = store.GetResourceSnapshot();

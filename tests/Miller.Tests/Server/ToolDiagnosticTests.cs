@@ -208,6 +208,18 @@ public sealed class ToolDiagnosticTests : IDisposable
         Assert.Equal(ToolDiagnosticOutcome.Error, diagnostic.Outcome);
     }
 
+    [Theory]
+    [InlineData(false, "workspace(operation=\"full\")")]
+    [InlineData(true, "upgrade Miller")]
+    public void FromException_IncompatibleArtifact_NamesTheRemedyForItsDirection(bool artifactIsNewer, string expectedAction)
+    {
+        var exception = new IncompatibleExtractException("schema mismatch") { ArtifactIsNewer = artifactIsNewer };
+
+        ToolDiagnostic diagnostic = ToolDiagnostic.FromException(exception);
+
+        Assert.Equal(expectedAction, Assert.Single(diagnostic.NextActions).Call);
+    }
+
     [Fact]
     public void FromException_PreservesTypedRefusal()
     {

@@ -152,22 +152,10 @@ internal sealed class IndexerLeadershipCoordinator
             return; // an ineligible challenger dethroning a working leader could freeze the index
         if (_ownExtractorVersion.Value is not { } ownVersion)
             return;
-        if (_readLeaderIdentity(millerDir) is not { ExtractorVersion: { } leaderVersion } leader)
-            return; // no identity, or a pre-feature leader (D5): it could not drain a yield request anyway
-        if (!_leaderAliveProbe(leader))
-            return; // stale identity from a crash — the normal lock retry wins the lease instead
-
-        int comparison;
-        try
-        {
-            comparison = LeadershipEligibility.CompareVersions(ownVersion, leaderVersion);
-        }
-        catch (ArgumentException)
-        {
-            return; // unparseable recorded version: cannot prove superiority, so do not challenge
-        }
-        if (comparison <= 0)
-            return; // equal versions never yield (D4): same-version swarms must not thrash leadership
+        if (_readLeaderIdentity(millerDir) is not { } leader)
+            return;
+        if (!ShouldChallenge(ownVersion, leader, _leaderAliveProbe))
+            return;
 
         DateTimeOffset now = _clock();
         if (_outstandingYield is { } outstanding
@@ -191,7 +179,46 @@ internal sealed class IndexerLeadershipCoordinator
         _outstandingYield = (leader.Pid, leader.StartedAtUtc, now);
         _logger.LogInformation(
             "Requested leadership yield: own extractor {OwnVersion} is newer than leader pid {LeaderPid}'s {LeaderVersion}.",
-            ownVersion, leader.Pid, leaderVersion);
+            ownVersion, leader.Pid, leader.ExtractorVersion);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="leader"/> is a live instance whose extractor is provably older than
+    /// <paramref name="ownVersion"/>. A leader that records no version predates the yield protocol and could not
+    /// drain a request; a dead one releases the lock by itself; equal versions never yield, so same-version
+    /// swarms cannot thrash leadership.
+    /// </summary>
+    internal static bool ShouldChallenge(
+        string? ownVersion, LeaderIdentity leader, Func<LeaderIdentity, bool> leaderAliveProbe)
+    {
+        if (ownVersion is null || leader.ExtractorVersion is not { } leaderVersion || !leaderAliveProbe(leader))
+            return false;
+
+        try
+        {
+            return LeadershipEligibility.CompareVersions(ownVersion, leaderVersion) > 0;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Ask the live leader of <paramref name="millerDir"/> to step down when its extractor is provably older than
+    /// <paramref name="ownVersion"/>. Returns the leader that was asked, or null when there is none to ask.
+    /// </summary>
+    internal static LeaderIdentity? RequestYieldFromOlderLeader(
+        string millerDir, string workspaceId, string? ownVersion)
+    {
+        if (LeaderIdentityFile.TryRead(millerDir) is not { } leader
+            || !ShouldChallenge(ownVersion, leader, LeaderIdentityFile.IsProcessAlive))
+        {
+            return null;
+        }
+
+        LeaderScanRequestQueue.RequestYield(millerDir, workspaceId, Environment.ProcessId, ownVersion!);
+        return leader;
     }
 
     /// <summary>

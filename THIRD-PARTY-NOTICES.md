@@ -50,11 +50,30 @@ inside Miller's release archives.
 ### julie-extract
 
 Miller delegates all source extraction to the pinned **`julie-extract`** binary
-(<https://github.com/anortham/julie-extractors>), currently pinned at version **3.13.0**
+(<https://github.com/anortham/julie-extractors>), currently pinned at version **3.17.1**
 (see [`scripts/julie-pins.json`](scripts/julie-pins.json)). It is the same author's own project (Alan
 Northam) and is shipped inside Miller's release archives under `.tools/julie-extract`. Refer to the
 julie-extractors repository for its license terms and for the licenses of the tree-sitter grammars it
 embeds.
+
+Since 3.15.0 the binary statically links the **mimalloc** allocator
+(<https://github.com/microsoft/mimalloc>), licensed **MIT**
+(Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen). Its license text:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction, including
+> without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+> following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial
+> portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+> LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+> NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+> WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+> SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### julie-semantic-sidecar
 

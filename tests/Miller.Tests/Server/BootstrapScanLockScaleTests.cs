@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Miller.Indexing;
 using Miller.Server;
+using Miller.Server.Workspaces;
 using Miller.Server.Hosting;
 using Xunit;
 
@@ -40,6 +41,60 @@ public sealed class BootstrapScanLockScaleTests
             h => bootstrap.Index.Resolve(h.Document.DocId).Name == "CreateFleetWidget");
         using SingleWriterLock? stolen = SingleWriterLock.TryAcquire(fx.MillerDir);
         Assert.Null(stolen);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Bootstrap_OlderLeaderHoldsAnUnreadableArtifact_AsksItToYieldThenRebuilds(bool artifactAppearsDuringTheWait)
+    {
+        ScaleTestSupport.RequireJulieServer();
+        using var fx = Fixture.Create();
+        string staged = fx.ScanToStagingArtifact();
+        void PublishOldArtifact()
+        {
+            File.Move(staged, fx.DbPath);
+            fx.ExecuteOnArtifact(
+                "UPDATE artifact_metadata SET value = '7' WHERE key = 'sqlite_schema_version';" +
+                "UPDATE artifact_metadata SET value = '3.7.2' WHERE key = 'binary_version';");
+        }
+
+        using SingleWriterLock? held = SingleWriterLock.TryAcquire(fx.MillerDir);
+        Assert.NotNull(held);
+        LeaderIdentityFile.Write(fx.MillerDir, new LeaderIdentity(
+            Environment.ProcessId, "1.30.0", ProcessPath: null, DateTimeOffset.UtcNow, ExtractorVersion: "3.7.2"));
+        using var bootstrap = fx.CreateBootstrap();
+        if (artifactAppearsDuringTheWait)
+            bootstrap.TestBeforeBootstrapScanLease = PublishOldArtifact;
+        else
+            PublishOldArtifact();
+
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        Task<YieldDrainResult> olderLeader = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                YieldDrainResult drained = LeaderScanRequestQueue.DrainYieldRequests(fx.MillerDir);
+                if (drained.Requested)
+                {
+                    held.Dispose();
+                    return drained;
+                }
+
+                Thread.Sleep(50);
+            }
+
+            return YieldDrainResult.Empty;
+        });
+
+        fx.RunBootstrapToCompletion(bootstrap);
+
+        YieldDrainResult yielded = await olderLeader;
+        Assert.True(yielded.Requested);
+        Assert.Equal(1, fx.ScanCount);
+        Assert.Contains(
+            bootstrap.Index.Search("CreateFleetWidget", limit: 10),
+            h => bootstrap.Index.Resolve(h.Document.DocId).Name == "CreateFleetWidget");
     }
 
     [Fact]

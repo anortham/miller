@@ -289,7 +289,7 @@ public sealed class QueryTimeResolutionReaderTests
         using (SqliteCommand command = connection.CreateCommand())
         {
             command.CommandText = "SELECT value FROM artifact_metadata WHERE key='binary_version';";
-            Assert.Equal("3.13.0", (string)command.ExecuteScalar()!);
+            Assert.Equal("3.17.1", (string)command.ExecuteScalar()!);
             command.CommandText = "SELECT symbol_id FROM symbols WHERE path='source.qml' AND name='source';";
             sourceId = (string)command.ExecuteScalar()!;
             command.CommandText = "SELECT symbol_id FROM symbols WHERE path='components/RemoteCard.qml' AND name='RemoteCard';";

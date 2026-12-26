@@ -865,7 +865,7 @@ public sealed class WorkspaceTool
             WorkspaceRegistryRow row = target.Row
                 ?? throw new InvalidOperationException($"Workspace registry row '{target.WorkspaceId}' was not resolved.");
             VerifyRegisteredRoot(row);
-            facts = WorkspaceFactsAssembler.FromRegisteredRow(
+            facts = WorkspaceFactsAssembler.FromRegisteredRowForLeader(
                 _registry,
                 row,
                 WorkspaceRegisteredFactsProfile.McpStatus,

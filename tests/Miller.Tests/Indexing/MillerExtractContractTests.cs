@@ -11,15 +11,15 @@ namespace Miller.Tests.Indexing;
 public sealed class MillerExtractContractTests
 {
     [Fact]
-    public void ContractPinsJulieExtractSchemaEightVersions()
+    public void ContractPinsJulieExtractSchemaNineVersions()
     {
-        Assert.Equal(8, MillerExtractContract.ExpectedSchemaVersion);
-        Assert.Equal(8, MillerExtractContract.ExpectedSqliteSchemaVersion);
+        Assert.Equal(9, MillerExtractContract.ExpectedSchemaVersion);
+        Assert.Equal(9, MillerExtractContract.ExpectedSqliteSchemaVersion);
         Assert.Equal(4, MillerExtractContract.ExpectedExtractContractVersion);
         Assert.Equal(3, MillerExtractContract.ExpectedReportSchemaVersion);
         Assert.Null(MillerExtractContract.ExpectedJsonlSchemaVersion);
         Assert.Equal("blake3", MillerExtractContract.ExpectedHashAlgorithm);
-        Assert.Equal("3.13.0", MillerExtractContract.PinnedJulieExtractVersion);
+        Assert.Equal("3.17.1", MillerExtractContract.PinnedJulieExtractVersion);
         Assert.Null(MillerContractFacts.Current.JsonlSchemaVersion);
         Assert.False(string.IsNullOrWhiteSpace(MillerExtractContract.PinnedJulieExtractVersion));
     }

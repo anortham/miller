@@ -501,6 +501,23 @@ public sealed class IndexerServiceLeadershipTests : IDisposable
             await Task.Delay(10, linked.Token).ConfigureAwait(false);
     }
 
+    [Theory]
+    [InlineData("3.17.0", "3.7.2", true, true)]
+    [InlineData("3.17.0", "3.7.2", false, false)]
+    [InlineData("3.17.0", "3.17.0", true, false)]
+    [InlineData("3.7.2", "3.17.0", true, false)]
+    [InlineData("3.17.0", null, true, false)]
+    [InlineData("3.17.0", "not-a-version", true, false)]
+    [InlineData(null, "3.7.2", true, false)]
+    public void ShouldChallenge_OnlyAProvablyOlderLiveLeader(
+        string? own, string? leaderVersion, bool leaderAlive, bool expected)
+    {
+        var leader = new LeaderIdentity(
+            4242, "1.30.0", ProcessPath: null, StartedAtUtc: DateTimeOffset.UnixEpoch, ExtractorVersion: leaderVersion);
+
+        Assert.Equal(expected, IndexerLeadershipCoordinator.ShouldChallenge(own, leader, _ => leaderAlive));
+    }
+
     [Fact]
     public void MaybeRequestYield_NewerThanLiveLeader_EnqueuesOnce_NoRepeatWithinTtl()
     {

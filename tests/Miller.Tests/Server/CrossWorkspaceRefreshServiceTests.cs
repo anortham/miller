@@ -1,8 +1,10 @@
+using Microsoft.Data.Sqlite;
 using Miller.Core.Freshness;
 using Miller.Indexing;
 using Miller.Indexing.Reads;
 using Miller.Indexing.Store;
 using Miller.Server.Cli;
+using Miller.Server.Hosting;
 using Miller.Server.Tools;
 using Miller.Server.Workspaces;
 using Miller.Tests.Indexing;
@@ -1001,6 +1003,32 @@ public sealed class CrossWorkspaceRefreshServiceTests : IDisposable
     }
 
     [Fact]
+    public void Refresh_ForceLockBusy_OlderLeaderRebuiltAnUnreadableArtifact_DoesNotReportRefreshed()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string root = NewRoot("busy-force-older-leader");
+        using var julie = JulieDbFixture.Create(
+            MillerExtractContract.ExpectedSchemaVersion - 1, JulieDbFixture.PinnedContract, []);
+        registry.UpsertSeen("target-ws", "target-111111111111", root, julie.DbPath);
+        registry.MarkScanned("target-ws", revision: 7);
+        int idReads = 0;
+        var service = NewService(
+            registry,
+            scan: (_, _, _, _, _) => throw new InvalidOperationException("scan should not run while the lock is busy"),
+            acquireLock: _ => null,
+            readLatestRevision: _ => 1,
+            clock: new FakeClock(),
+            requestFullScan: (_, _, _) => { },
+            readArtifactId: _ => ++idReads == 1 ? "artifact-old" : "artifact-new");
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws", force: true);
+
+        Assert.Equal(WorkspaceRefreshStatus.LockBusy, result.Status);
+        Assert.Contains("Close the other Miller sessions", result.WarningText, StringComparison.Ordinal);
+        Assert.Equal(7, registry.Get("target-ws")?.LastRevision);
+    }
+
+    [Fact]
     public void Refresh_DeltaLockBusy_DoesNotRequestLeaderFullScan()
     {
         using var registry = WorkspaceRegistry.Open(_registryDbPath);
@@ -1291,6 +1319,172 @@ public sealed class CrossWorkspaceRefreshServiceTests : IDisposable
         service.Refresh("target-ws");
 
         Assert.Equal(2, requests);
+    }
+
+    [Fact]
+    public void Refresh_LockBusy_OlderLeaderCompletedADeltaOnAnUnreadableArtifact_DoesNotReportSuccess()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string root = NewRoot("busy-delta-older-leader");
+        using var julie = JulieDbFixture.Create(
+            MillerExtractContract.ExpectedSchemaVersion - 1, JulieDbFixture.PinnedContract, []);
+        registry.UpsertSeen("target-ws", "target-111111111111", root, julie.DbPath);
+        registry.MarkScanned("target-ws", revision: 7);
+        var service = NewService(
+            registry,
+            scan: (_, _, _, _, _) => throw new InvalidOperationException("reader must not scan"),
+            acquireLock: _ => null,
+            readLatestRevision: _ => 8,
+            readArtifactId: _ => "artifact-old",
+            requestIncrementalReconcile: (_, _, _, _) => new IncrementalReconcileRequestReceipt(
+                "request-1", "request", "completion"),
+            readIncrementalReconcileCompletion: (receipt, workspaceId) => new IncrementalReconcileCompletion(
+                receipt.RequestId,
+                workspaceId,
+                IncrementalReconcileOutcome.Scanned,
+                8,
+                "artifact-old",
+                WorkspaceReadSnapshot.ArtifactGenerationIdentity("artifact-old"),
+                null,
+                DateTimeOffset.UtcNow,
+                42));
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws");
+
+        Assert.Equal(WorkspaceRefreshStatus.LockBusy, result.Status);
+        Assert.Contains("Close the other Miller sessions", result.WarningText, StringComparison.Ordinal);
+        Assert.Equal(7, registry.Get("target-ws")?.LastRevision);
+    }
+
+    [Fact]
+    public void Refresh_LockBusy_LeaderReconciledAStandaloneArtifact_ReportsTheConfirmedRevision()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string root = NewRoot("busy-delta-standalone");
+        using var julie = JulieDbFixture.CreateDefault();
+        julie.SetArtifactMetadata("artifact_id", "artifact-a");
+        registry.UpsertSeen("target-ws", "target-111111111111", root, julie.DbPath);
+        registry.MarkScanned("target-ws", revision: 7);
+        var service = NewService(
+            registry,
+            scan: (_, _, _, _, _) => throw new InvalidOperationException("reader must not scan"),
+            acquireLock: _ => null,
+            readLatestRevision: _ => 8,
+            readArtifactId: _ => "artifact-a",
+            requestIncrementalReconcile: (_, _, _, _) => new IncrementalReconcileRequestReceipt(
+                "request-1", "request", "completion"),
+            readIncrementalReconcileCompletion: (receipt, workspaceId) => new IncrementalReconcileCompletion(
+                receipt.RequestId,
+                workspaceId,
+                IncrementalReconcileOutcome.Scanned,
+                8,
+                "artifact-a",
+                "ctgen1:artifact:artifact-a:blake3",
+                null,
+                DateTimeOffset.UtcNow,
+                42));
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws");
+
+        Assert.Equal(WorkspaceRefreshStatus.Refreshed, result.Status);
+        Assert.Equal(8, registry.Get("target-ws")?.LastRevision);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Refresh_OlderLeaderHoldsAnUnreadableArtifact_AsksItToYieldThenScans(bool force)
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string dbPath = OldArtifactWithLeader("older-leader-yields", registry, leaderExtractor: "3.7.2");
+        string millerDir = Path.GetDirectoryName(dbPath)!;
+        bool scanned = false;
+        var service = NewService(
+            registry,
+            scan: (root, db, _, _, _) =>
+            {
+                scanned = true;
+                return Report(root, db, "target-ws", revision: 1);
+            },
+            acquireLock: _ => LeaderScanRequestQueue.DrainYieldRequests(millerDir).Requested
+                ? new NoopLease()
+                : null,
+            ownExtractorVersion: static () => "3.17.1");
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws", force);
+
+        Assert.True(scanned);
+        Assert.Equal(WorkspaceRefreshStatus.Refreshed, result.Status);
+    }
+
+    [Fact]
+    public void Refresh_OlderLeaderKeepsTheLock_NamesTheLeaderAndQueuesNoScan()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        OldArtifactWithLeader("older-leader-stays", registry, leaderExtractor: "3.7.2");
+        var service = NewService(
+            registry,
+            scan: (_, _, _, _, _) => throw new InvalidOperationException("reader must not scan"),
+            acquireLock: _ => null,
+            requestFullScan: (_, _, _) => throw new InvalidOperationException("an older leader must not rescan"),
+            ownExtractorVersion: static () => "3.17.1");
+
+        WorkspaceRefreshResult result = service.Refresh("target-ws", force: true);
+
+        Assert.Equal(WorkspaceRefreshStatus.LockBusy, result.Status);
+        Assert.Contains("Close the other Miller sessions", result.WarningText, StringComparison.Ordinal);
+        Assert.Contains($"pid {Environment.ProcessId}", result.WarningText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Refresh_LeaderWithTheSameExtractor_IsNeverAskedToYield()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string dbPath = OldArtifactWithLeader("same-leader", registry, leaderExtractor: "3.17.1");
+        var service = NewService(
+            registry,
+            scan: (_, _, _, _, _) => throw new InvalidOperationException("reader must not scan"),
+            acquireLock: _ => null,
+            ownExtractorVersion: static () => "3.17.1");
+
+        service.Refresh("target-ws", force: true);
+
+        Assert.False(LeaderScanRequestQueue.DrainYieldRequests(Path.GetDirectoryName(dbPath)!).Requested);
+    }
+
+    [Fact]
+    public void LeaderFacts_AreAvailableForAnIndexThisBuildCannotRead()
+    {
+        using var registry = WorkspaceRegistry.Open(_registryDbPath);
+        string dbPath = OldArtifactWithLeader("leader-facts", registry, leaderExtractor: "3.7.2");
+
+        WorkspaceFacts facts = WorkspaceFactsAssembler.FromRegisteredRowForLeader(
+            registry,
+            registry.Get("target-ws")!,
+            WorkspaceRegisteredFactsProfile.McpStatus,
+            SymbolSearchSidecar.Disabled,
+            new ContentCorpusSidecar());
+
+        Assert.Equal(dbPath, facts.DbPath);
+        Assert.Equal("schema_incompatible", facts.FreshnessStatus);
+    }
+
+    private string OldArtifactWithLeader(string name, WorkspaceRegistry registry, string leaderExtractor)
+    {
+        string root = NewRootWithIndex(name, out string dbPath);
+        using (var julie = JulieDbFixture.Create(
+            MillerExtractContract.ExpectedSchemaVersion - 1, JulieDbFixture.PinnedContract, []))
+        {
+            julie.SetArtifactMetadata("binary_version", "3.7.2");
+            SqliteConnection.ClearAllPools();
+            File.Copy(julie.DbPath, dbPath, overwrite: true);
+        }
+
+        registry.UpsertSeen("target-ws", "target-111111111111", root, dbPath);
+        registry.MarkScanned("target-ws", revision: 7);
+        LeaderIdentityFile.Write(Path.GetDirectoryName(dbPath)!, new LeaderIdentity(
+            Environment.ProcessId, "1.30.0", ProcessPath: null, DateTimeOffset.UtcNow, leaderExtractor));
+        return dbPath;
     }
 
     [Fact]
@@ -1962,7 +2156,8 @@ public sealed class CrossWorkspaceRefreshServiceTests : IDisposable
         IJulieStoreClient? storeClient = null,
         Func<bool>? storeEnabled = null,
         Action<string>? deleteStorePointer = null,
-        Func<string, string, IJulieStoreClient, IDisposable?, StoreRollbackExportResult>? exportStoreRollback = null)
+        Func<string, string, IJulieStoreClient, IDisposable?, StoreRollbackExportResult>? exportStoreRollback = null,
+        Func<string?>? ownExtractorVersion = null)
     {
         clock ??= new FakeClock();
         return new CrossWorkspaceRefreshService(
@@ -1987,7 +2182,8 @@ public sealed class CrossWorkspaceRefreshServiceTests : IDisposable
             storeClient: storeClient,
             storeEnabled: storeEnabled,
             deleteStorePointer: deleteStorePointer,
-            exportStoreRollback: exportStoreRollback);
+            exportStoreRollback: exportStoreRollback,
+            ownExtractorVersion: ownExtractorVersion);
     }
 
     [Fact]

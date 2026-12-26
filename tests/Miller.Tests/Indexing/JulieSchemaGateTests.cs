@@ -28,13 +28,13 @@ public sealed class JulieSchemaGateTests
     private static string S(long v) => v.ToString(CultureInfo.InvariantCulture);
 
     [Fact]
-    public void Contract_IsSchemaEightExtractFourAndTheCurrentJuliePin()
+    public void Contract_IsSchemaNineExtractFourAndTheCurrentJuliePin()
     {
-        Assert.Equal(8, MillerExtractContract.ExpectedSchemaVersion);
-        Assert.Equal(8, MillerExtractContract.ExpectedSqliteSchemaVersion);
+        Assert.Equal(9, MillerExtractContract.ExpectedSchemaVersion);
+        Assert.Equal(9, MillerExtractContract.ExpectedSqliteSchemaVersion);
         Assert.Equal(4, MillerExtractContract.ExpectedExtractContractVersion);
         Assert.Null(MillerExtractContract.ExpectedJsonlSchemaVersion);
-        Assert.Equal("3.13.0", MillerExtractContract.PinnedJulieExtractVersion);
+        Assert.Equal("3.17.1", MillerExtractContract.PinnedJulieExtractVersion);
     }
 
     private static SqliteConnection OpenReadOnly(string dbPath)

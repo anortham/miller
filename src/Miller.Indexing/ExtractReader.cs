@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
 using Miller.Core.Editing;
+using Miller.Core.Resolution;
 using Miller.Indexing.Reads;
+using Miller.Indexing.Resolution;
 
 namespace Miller.Indexing;
 
@@ -307,6 +309,56 @@ public sealed class ExtractReader
         return results;
     }
 
+    /// <summary>Import symbols whose statement may mention <paramref name="name"/>, ordered by path and position.</summary>
+    /// <exception cref="FileNotFoundException">The DB file does not exist.</exception>
+    public static IReadOnlyList<ImportSymbolSite> ReadImportSymbols(string dbPath, string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        using var connection = Open(dbPath);
+        return ReadImportSymbols(connection, name);
+    }
+
+    /// <inheritdoc cref="ReadImportSymbols(string, string)"/>
+    public static IReadOnlyList<ImportSymbolSite> ReadImportSymbols(IWorkspaceReadSession session, string name)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return session.Read(connection => ReadImportSymbols(connection, name));
+    }
+
+    private static List<ImportSymbolSite> ReadImportSymbols(SqliteConnection connection, string name)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT path, language, name, start_line, end_line, start_byte, end_byte, metadata_json
+            FROM symbols
+            WHERE kind = 'import'
+              AND start_line IS NOT NULL
+              AND (instr(name, $name) > 0 OR instr(signature, $name) > 0 OR instr(metadata_json, $name) > 0)
+            ORDER BY path, start_line, start_byte;
+            """;
+        command.Parameters.AddWithValue("$name", name);
+
+        var results = new List<ImportSymbolSite>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            int startLine = reader.GetInt32(3);
+            results.Add(new ImportSymbolSite(
+                FilePath: reader.GetString(0),
+                Language: reader.GetString(1),
+                StartLine: startLine,
+                EndLine: reader.IsDBNull(4) ? startLine : reader.GetInt32(4),
+                StartByte: reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
+                EndByte: reader.IsDBNull(6) ? 0 : reader.GetInt32(6),
+                Binding: ImportBinding.FromSymbol(
+                    reader.GetString(2),
+                    FactMetadataParser.ParseImport(reader.IsDBNull(7) ? null : reader.GetString(7)))));
+        }
+
+        return results;
+    }
+
     /// <summary>
     /// Slice a symbol's body text out of the on-disk file. v1 stores no file content in the DB, so the text is
     /// re-sourced from disk: <paramref name="filePath"/> (a julie-relative path) is resolved against
@@ -447,12 +499,17 @@ public sealed class ExtractReader
     /// from this (SHA-256 of the canonical root) and uses it as the artifact-identity check (reconciliation #14):
     /// v1 has no <c>workspace_id</c> metadata key, so identity is the root path, not a stored id.
     /// </summary>
-    public static string? ReadRootPath(string dbPath)
+    /// <param name="commandTimeoutSeconds">
+    /// How long to wait on a locked artifact before SQLITE_BUSY surfaces; null keeps the provider default.
+    /// </param>
+    public static string? ReadRootPath(string dbPath, int? commandTimeoutSeconds = null)
     {
         using var connection = Open(dbPath);
         using var command = connection.CreateCommand();
         command.CommandText =
             "SELECT value FROM artifact_metadata WHERE key = 'root_path';";
+        if (commandTimeoutSeconds is { } timeout)
+            command.CommandTimeout = timeout;
         try
         {
             var value = command.ExecuteScalar();

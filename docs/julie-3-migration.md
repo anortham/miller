@@ -1,8 +1,9 @@
 # Julie 3.x migration
 
-Source builds pin julie-extract 3.13.0 (SQLite schema 8).
+Miller v1.31.0 and source builds pin julie-extract 3.17.1 (SQLite schema 9).
 Miller v1.30.0 release archives bundle julie-extract 3.7.2 (schema 7).
-Moving from schema 7 to 8 requires a full rebuild from source into a new database.
+Moving from schema 7 or 8 to 9 requires a full rebuild from source into a new database.
+Miller starts that rebuild itself; the steps below describe what to expect.
 Keep the existing workspace and its imported content in place during the upgrade.
 Miller v1.29.1 and earlier archives bundle the older extractor and storage backend.
 
@@ -13,13 +14,19 @@ storage backend. Existing MCP tools and CLI workflows remain available.
 
 ## Upgrade
 
+Upgrade every client that opens the same workspace. Miller v1.30.0 and earlier cannot read a schema 9
+index, and v1.30.0 replaces it with a schema 7 index when it starts. Two versions on one workspace
+therefore rebuild the index in turn. Miller v1.31.0 does not replace an index that a newer extractor wrote;
+it reports that Miller must be upgraded. There are two exceptions: a project folder that was moved or copied
+with its `.miller` folder is indexed again, and `MILLER_ALLOW_EXTRACTOR_DOWNGRADE=1` permits the replacement.
+
 1. Stop existing Miller MCP servers and CT daemons before switching builds.
    Restart every client using Miller so an older store writer cannot recreate a
    workspace pointer during migration.
 2. Remove an explicit `MILLER_INDEX_STORE=on` setting. The pinned Julie runtime
    does not support store mode. `MILLER_INDEX_STORE=off` remains usable.
-3. For Julie 3.13.0, restore and build the source checkout. The published
-   v1.30.0 archive and plugin still use schema 7.
+3. Install the v1.31.0 release archive or update the agent plugin. For a source
+   checkout, restore and build:
 
    ```bash
    bash scripts/restore-julie-extract.sh
@@ -32,8 +39,10 @@ storage backend. Existing MCP tools and CLI workflows remain available.
    the new build. When Julie reports an old schema, Miller retries once with
    a full rebuild. Allow space for both indexes until the new one replaces
    the old one. Leave `MILLER_FULL_REBUILD_INPLACE` unset because Julie cannot
-   write schema 8 into a schema 7 database. Store-backed workspaces also
+   write schema 9 into an older database. Store-backed workspaces also
    require a full source rebuild before Miller can serve the standalone index.
+   If an older Miller session still holds the writer lock, v1.31.0 asks it to release the lock and
+   waits for up to 30 seconds. Close the older session if the workspace stays unavailable.
 5. Check `workspace status` and `workspace health`, then search for a known
    symbol and any imported document. CT verdicts from the old index generation
    become stale; start the new CT daemon explicitly if testing is enabled.

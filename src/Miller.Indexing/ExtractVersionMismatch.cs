@@ -11,6 +11,15 @@ namespace Miller.Indexing;
 /// </summary>
 internal static class ExtractVersionMismatch
 {
+    /// <summary>The typed refusal carrying <see cref="BuildMessage"/> and whether the artifact is newer.</summary>
+    public static IncompatibleExtractException Refuse(
+        string kind, string actual, string expected, bool isNewer,
+        long schemaVersion, long? contractVersionForMessage) =>
+        new(BuildMessage(kind, actual, expected, isNewer, schemaVersion, contractVersionForMessage))
+        {
+            ArtifactIsNewer = isNewer,
+        };
+
     /// <summary>
     /// Build the actionable mismatch message naming the offending value and the remedy.
     /// </summary>
@@ -31,16 +40,15 @@ internal static class ExtractVersionMismatch
                    "is newer than this Miller build expects; upgrade Miller or re-pin julie-extract.";
 
         // Older / unexpected: name both observed versions so the operator sees the full picture. The usual
-        // case is a stale DB from an older julie-extract; the fix is a
-        // FORCE rebuild, because julie's incremental scan cannot upgrade a schema-mismatched DB (it hard-fails
-        // on open) — only `workspace full` (scan --force) removes and rebuilds it.
+        // case is a stale DB from an older julie-extract. julie-extract refuses to write into it, so both
+        // workspace operations rebuild it from source: `workspace refresh` retries as a full rebuild.
         long contractForMsg = contractVersionForMessage ?? MillerExtractContract.ExpectedExtractContractVersion;
         return $"DB {kind} is {actual} but this Miller build expects {expected}: DB is not a " +
                $"julie-extract v{MillerExtractContract.PinnedJulieExtractVersion} artifact " +
-               $"(schema {schemaVersion}, contract {contractForMsg}); rebuild the index with `workspace full` " +
-               "(a force rebuild) — an incremental `workspace refresh` cannot upgrade a schema-mismatched DB. " +
+               $"(schema {schemaVersion}, contract {contractForMsg}); rebuild the index with `workspace refresh` " +
+               "or `workspace full`. " +
                $"Re-run restore FIRST if the bundled julie-extract is missing OR older than v{MillerExtractContract.PinnedJulieExtractVersion} " +
-               "(a pre-pin binary emits this older schema, and being present it is easy to miss); the force rebuild only " +
+               "(a pre-pin binary emits this older schema, and being present it is easy to miss); the rebuild only " +
                "heals a stale DB once the binary itself matches the pin.";
     }
 
@@ -75,22 +83,22 @@ internal static class ExtractVersionMismatch
                 "report.artifact (schema/contract/hash). Re-run restore + `julie-extract scan` with the pinned binary.");
 
         if (artifact.SqliteSchemaVersion != MillerExtractContract.ExpectedSqliteSchemaVersion)
-            throw new IncompatibleExtractException(BuildMessage(
+            throw Refuse(
                 kind: "schema",
                 actual: Str(artifact.SqliteSchemaVersion),
                 expected: Str(MillerExtractContract.ExpectedSqliteSchemaVersion),
                 isNewer: artifact.SqliteSchemaVersion > MillerExtractContract.ExpectedSqliteSchemaVersion,
                 schemaVersion: artifact.SqliteSchemaVersion,
-                contractVersionForMessage: artifact.ExtractContractVersion));
+                contractVersionForMessage: artifact.ExtractContractVersion);
 
         if (artifact.ExtractContractVersion != MillerExtractContract.ExpectedExtractContractVersion)
-            throw new IncompatibleExtractException(BuildMessage(
+            throw Refuse(
                 kind: "extract_contract_version",
                 actual: Str(artifact.ExtractContractVersion),
                 expected: Str(MillerExtractContract.ExpectedExtractContractVersion),
                 isNewer: artifact.ExtractContractVersion > MillerExtractContract.ExpectedExtractContractVersion,
                 schemaVersion: artifact.SqliteSchemaVersion,
-                contractVersionForMessage: artifact.ExtractContractVersion));
+                contractVersionForMessage: artifact.ExtractContractVersion);
 
         if (string.IsNullOrWhiteSpace(artifact.HashAlgorithm))
             throw new IncompatibleExtractException(

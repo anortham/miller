@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Miller.Core.Editing;
 using Miller.Core.Freshness;
@@ -1050,6 +1051,10 @@ public sealed class EditService
         ? ExtractReader.ReadIdentifierSites(readSession, name)
         : ExtractReader.ReadIdentifierSites(_dbPath, name);
 
+    private IReadOnlyList<ImportSymbolSite> ReadImportSymbols(string name) => _readSession is { } readSession
+        ? ExtractReader.ReadImportSymbols(readSession, name)
+        : ExtractReader.ReadImportSymbols(_dbPath, name);
+
     internal FreshnessGate.GateResult CheckFreshness(string indexedFilePath, string diskPath, string diskText) =>
         _readSession is { } readSession
             ? FreshnessGate.Check(readSession, indexedFilePath, diskPath, diskText)
@@ -1258,12 +1263,6 @@ public sealed class EditService
             .ThenBy(static site => site.StartByte)
             .ToList();
 
-        int unusableExactSites = unusableExactReferenceReasons.Count;
-        int missingExactFiles = exactSitesList
-            .Select(site => site.FilePath)
-            .Distinct(StringComparer.Ordinal)
-            .Count(path => !File.Exists(ToAbsolute(path)));
-
         // 2. Pre-coverage homonym resolution & candidate identification
         var exactKeys = exactSitesList
             .Select(static site => (site.FilePath, (long)site.StartByte, (long)site.EndByte))
@@ -1276,7 +1275,36 @@ public sealed class EditService
             .Select(static site => (site.FilePath, (long)site.StartByte!.Value, (long)site.EndByte!.Value))
             .ToHashSet();
 
-        IReadOnlyList<IdentifierSite> allIdentifierSites = ReadIdentifierSites(oldName);
+        RenameImportSites.Result importSites = CollectImportSites(target, exactSitesList, exactKeys, resolvedHomonymKeys);
+        foreach (IdentifierSite site in importSites.Disproven
+            .Concat(RenameImportSites.FindNamespaceDeclarations(target, exactSitesList, ToAbsolute))
+            .ToArray())
+        {
+            exactKeys.Remove((site.FilePath, site.StartByte, site.EndByte));
+            resolvedHomonymKeys.Add((site.FilePath, site.StartByte, site.EndByte));
+        }
+        exactSitesList.RemoveAll(site => !exactKeys.Contains((site.FilePath, site.StartByte, site.EndByte)));
+        foreach (IdentifierSite site in importSites.Proven)
+        {
+            if (exactKeys.Add((site.FilePath, site.StartByte, site.EndByte)))
+                exactSitesList.Add(site);
+        }
+        unusableExactReferenceReasons.AddRange(importSites.Unlocated);
+        exactSitesList = exactSitesList
+            .OrderBy(static site => site.FilePath, StringComparer.Ordinal)
+            .ThenBy(static site => site.StartByte)
+            .ToList();
+
+        IReadOnlyList<IdentifierSite> allIdentifierSites = ReadIdentifierSites(oldName)
+            .Concat(importSites.Candidates)
+            .DistinctBy(static site => (site.FilePath, site.StartByte, site.EndByte))
+            .ToArray();
+        int unusableExactSites = unusableExactReferenceReasons.Count;
+        int missingExactFiles = exactSitesList
+            .Select(site => site.FilePath)
+            .Distinct(StringComparer.Ordinal)
+            .Count(path => !File.Exists(ToAbsolute(path)));
+
         var candidateSites = allIdentifierSites
             .Where(site =>
                 !exactKeys.Contains((site.FilePath, site.StartByte, site.EndByte))
@@ -1433,7 +1461,8 @@ public sealed class EditService
                 $"{missingExactFiles} missing exact file(s), and " +
                 $"{candidateSiteInfos.Count} unresolved fallback candidate(s). " +
                 "Refresh the workspace or explicitly retry with rename_mode=include_fallback after reviewing " +
-                "the name-based homonym risk.";
+                "the name-based homonym risk." +
+                DescribeUnusableSites(unusableExactReferenceReasons);
 
             if (json)
             {
@@ -1626,6 +1655,11 @@ public sealed class EditService
             candidateSiteInfos,
             mentionsSuccess);
         string summary = RenderRenameSummary(oldName, newName, plan, renameEvidence);
+        if (unusableExactSites > 0)
+        {
+            summary += $"\nwarning: {unusableExactSites} site(s) still use the old name." +
+                DescribeUnusableSites(unusableExactReferenceReasons);
+        }
 
         if (!IsApply(request))
             return Preview(diff, json, summary, plan.TotalSites, renameEvidence: renameEvidence);
@@ -2746,6 +2780,35 @@ public sealed class EditService
         return true;
     }
 
+    private static string DescribeUnusableSites(IReadOnlyList<string> reasons)
+    {
+        const int maxReasons = 5;
+        if (reasons.Count == 0)
+            return string.Empty;
+        string shown = string.Join("; ", reasons.Take(maxReasons).Select(static reason => reason.TrimEnd('.')));
+        string rest = reasons.Count > maxReasons ? $"; and {reasons.Count - maxReasons} more" : string.Empty;
+        return $" Sites without usable spans: {shown}{rest}.";
+    }
+
+    private RenameImportSites.Result CollectImportSites(
+        IndexedSymbol target,
+        IReadOnlyList<IdentifierSite> exactSites,
+        HashSet<(string, long, long)> exactKeys,
+        HashSet<(string, long, long)> homonymKeys)
+    {
+        if (string.Equals(target.Kind, "import", StringComparison.Ordinal))
+            return new RenameImportSites.Result([], [], [], []);
+
+        return RenameImportSites.Collect(
+            _index,
+            ReadImportSymbols(target.Name),
+            target,
+            exactSites.Select(static site => site.FilePath).ToHashSet(StringComparer.Ordinal),
+            site => exactKeys.Contains((site.FilePath, site.StartByte, site.EndByte))
+                || homonymKeys.Contains((site.FilePath, site.StartByte, site.EndByte)),
+            ToAbsolute);
+    }
+
     private string ExtractReceiverInfo(string filePath, int line, string oldName)
     {
         string absPath = ToAbsolute(filePath);
@@ -2873,30 +2936,28 @@ public sealed class EditService
                 byte[] bytes = File.ReadAllBytes(absPath);
                 if (region.StartByte >= 0 && region.EndByte <= bytes.Length && region.EndByte > region.StartByte)
                 {
-                    int len = (int)(region.EndByte - region.StartByte);
-                    if (len > 4096) len = 4096;
-                    string regionText = Encoding.UTF8.GetString(bytes, (int)region.StartByte, len);
-                    if (regionText.Contains(oldName, StringComparison.Ordinal))
+                    int length = (int)Math.Min(region.EndByte - region.StartByte, MaxMentionRegionBytes);
+                    string regionText = Encoding.UTF8.GetString(bytes, (int)region.StartByte, length);
+                    foreach (MentionItem mention in RegionMentions(region, regionText, oldName))
                     {
+                        if (totalMentions >= maxMentionsCap)
+                            break;
                         totalMentions++;
-                        if (region.Kind == "doc_comment" && regionText.Contains("cref="))
+                        switch (mention.Category)
                         {
-                            xmlCrefCount++;
-                            if (samples.Count < maxSamplesCap)
-                                samples.Add(new MentionItem("xml_cref", region.Path, region.StartLine, regionText.Trim()));
+                            case "xml_cref":
+                                xmlCrefCount++;
+                                break;
+                            case "string":
+                                stringCount++;
+                                break;
+                            default:
+                                commentCount++;
+                                break;
                         }
-                        else if (region.Kind is "comment" or "doc_comment")
-                        {
-                            commentCount++;
-                            if (samples.Count < maxSamplesCap)
-                                samples.Add(new MentionItem("comment", region.Path, region.StartLine, regionText.Trim()));
-                        }
-                        else if (region.Kind == "string_literal")
-                        {
-                            stringCount++;
-                            if (samples.Count < maxSamplesCap)
-                                samples.Add(new MentionItem("string", region.Path, region.StartLine, regionText.Trim()));
-                        }
+
+                        if (samples.Count < maxSamplesCap)
+                            samples.Add(mention);
                     }
                 }
             }
@@ -2908,6 +2969,45 @@ public sealed class EditService
         string status = totalMentions >= maxMentionsCap ? "truncated" : "complete";
         return new NotRenamedMentions(xmlCrefCount, commentCount, stringCount, markdownCount, testNameCount, samples, status);
     }
+
+    private const int MaxMentionRegionBytes = 64 * 1024;
+
+    /// <summary>
+    /// The lines of one region that name the symbol. A doc comment region can hold a whole block, so each of its
+    /// lines is its own mention; a comment or a string is one mention at its first matching line.
+    /// </summary>
+    private static IEnumerable<MentionItem> RegionMentions(SourceRegionRow region, string text, string name)
+    {
+        string? kind = region.Kind switch
+        {
+            "doc_comment" or "comment" => "comment",
+            "string_literal" => "string",
+            _ => null,
+        };
+        if (kind is null || !text.Contains(name, StringComparison.Ordinal))
+            yield break;
+
+        bool isDocComment = region.Kind == "doc_comment";
+        int line = region.StartLine;
+        foreach (string lineText in text.Split('\n'))
+        {
+            if (lineText.Contains(name, StringComparison.Ordinal))
+            {
+                bool isCref = isDocComment && CrefNames(lineText, name);
+                yield return new MentionItem(
+                    isCref ? "xml_cref" : kind, region.Path, line, (isDocComment ? lineText : text).Trim());
+                if (!isDocComment)
+                    yield break;
+            }
+
+            line++;
+        }
+    }
+
+    private static bool CrefNames(string line, string name) => Regex.IsMatch(
+        line,
+        $"""\bcref\s*=\s*["'][^"']*(?<!\w){Regex.Escape(name)}(?!\w)""",
+        RegexOptions.CultureInvariant);
 
     private string RenderRenameSummary(
         string oldName,

@@ -571,14 +571,25 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                 if (scanDecision.ShouldScan)
                 {
                     TestBeforeBootstrapScanLease?.Invoke();
+                    bool yieldRequested = false;
+                    var ownExtractorVersion = new Lazy<string?>(runner.QueryVersion);
                     var scanLease = AcquireBootstrapScanLease(
                         tryAcquire: () => SingleWriterLock.TryAcquire(millerDir),
                         decide: ReadDecision,
-                        winnerArtifactUsable: () => MayStandDownForWinnerArtifact(
-                            rootReplaced,
-                            persistedRootReplaced,
-                            rollbackRequiresSourceRebuild,
-                            winnerArtifact.IsFinished),
+                        winnerArtifactUsable: () =>
+                        {
+                            bool usable = MayStandDownForWinnerArtifact(
+                                rootReplaced,
+                                persistedRootReplaced,
+                                rollbackRequiresSourceRebuild,
+                                winnerArtifact.IsFinished);
+                            if (!usable && !yieldRequested && winnerArtifact.IsFinishedButIncompatible)
+                            {
+                                yieldRequested = RequestYieldFromOlderLeader(
+                                    millerDir, stableWorkspaceId, ownExtractorVersion.Value);
+                            }
+                            return usable;
+                        },
                         wait: BootstrapScanLockWait(),
                         pollInterval: BootstrapScanLockPollInterval,
                         utcNow: () => DateTimeOffset.UtcNow,
@@ -705,11 +716,14 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                         // is a root rebind, which LevelForScan routes by intent.
                         ExtractIndexLevel bootstrapLevel = IndexLevels.LevelForScan(
                             fallbackAttempt.EffectiveIntent, newArtifact: !scanDecision.Force, levelPolicy);
-                        ExtractReport report = RunRecordedScan(
-                            failurePolicy, fallbackAttempt,
-                            () => runner.Scan(
-                                canonicalRoot, canonicalDbPath, scanDecision.Force, fallbackAttempt.Jobs,
-                                bootstrapLevel));
+                        ExtractReport report = RunScanWithSchemaHeal(
+                            failurePolicy, fallbackAttempt, scanDecision.Force,
+                            (force, attempt) => runner.Scan(
+                                canonicalRoot, canonicalDbPath, force, attempt.Jobs, bootstrapLevel),
+                            ex => _logger.LogWarning(
+                                "The unfinished extract DB at {Db} was written by an older julie-extract " +
+                                "({Message}); force-rebuilding it once.",
+                                canonicalDbPath, ex.Message));
                         scanned = true;
                         scanRevision = report.Revision;
                         _logger.LogInformation(
@@ -733,10 +747,22 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                 // version since the DB was written. Rather than crash the whole host (which surfaces to the client
                 // as "MCP failed to connect"), force-rebuild the index ONCE with the bundled julie-extract and
                 // reload. A second incompatibility means the bundled tool does not match this build — fail loudly.
+                string? healDeferral = null;
                 loadResult = LoadIndexWithAutoRebuild(
-                    load: () => RepositoryIndexLoader.Load(canonicalDbPath),
+                    load: () => LoadOrDefer(() => RepositoryIndexLoader.Load(canonicalDbPath), healDeferral),
                     forceRescan: healIntent =>
                     {
+                        string? ownExtractorVersion = runner.QueryVersion();
+                        if (healIntent == ScanIntent.SchemaHeal &&
+                            DescribeExtractorDowngrade(
+                                ownExtractorVersion,
+                                ExtractBinaryVersionReader.TryRead(canonicalDbPath)) is { } downgrade)
+                        {
+                            _logger.LogWarning(
+                                "Auto-rebuild refused for {Db}: {Reason}.", canonicalDbPath, downgrade);
+                            return null;
+                        }
+
                         // A force scan promotes over the live artifact (FullRebuildPromotion), and
                         // JulieExtractRunner.Scan's contract is that force-scan callers hold Miller's single-writer
                         // lock so two instances cannot interleave promotes on the same workspace. Skip the rebuild
@@ -747,7 +773,8 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                         // FileShare.None, so a second handle is denied to this process too and would spend the full
                         // wait discovering that, then skip a rebuild it was entitled to run.
                         using SingleWriterLock? writeLock = bootstrapLease is null
-                            ? AcquireWriteLockForAutoRebuild(canonicalDbPath)
+                            ? AcquireWriteLockForAutoRebuild(
+                                canonicalDbPath, stableWorkspaceId, ownExtractorVersion)
                             : null;
                         if (bootstrapLease is null && writeLock is null)
                         {
@@ -755,6 +782,8 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                                 "Auto-rebuild skipped: another Miller instance holds the write lock for {Db}. " +
                                 "Retrying the load against whatever that instance produced.",
                                 canonicalDbPath);
+                            healDeferral = "another Miller instance holds the workspace writer lock. " +
+                                DescribeBootstrapLockHolder(millerDir);
                             return null;
                         }
 
@@ -766,6 +795,15 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                                 "Auto-rebuild skipped: machine-wide scan admission was refused for {Db}. " +
                                 "Retrying the load against the existing artifact. {Holder}",
                                 canonicalDbPath, Governor.DescribeHolder());
+                            healDeferral = "machine-wide scan admission was refused. " + Governor.DescribeHolder();
+                            return null;
+                        }
+
+                        if (healIntent == ScanIntent.SchemaHeal &&
+                            DescribeSupersededHeal(canonicalDbPath, ownExtractorVersion) is { } superseded)
+                        {
+                            _logger.LogInformation(
+                                "Auto-rebuild skipped for {Db}: {Reason}.", canonicalDbPath, superseded);
                             return null;
                         }
 
@@ -1388,6 +1426,8 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
             ScheduleRollbackRetry(canonicalRoot, source, runGeneration);
         else if (error is ScanAdmissionTimeoutException)
             ScheduleAdmissionRetry(canonicalRoot, source, runGeneration);
+        else if (error is SchemaHealDeferredException)
+            ScheduleBootstrapRetry(canonicalRoot, source, runGeneration, "a deferred index schema rebuild");
         else if (error is FamilyStoreReadException
                  {
                      InnerException: StoreReaderRegistrationException
@@ -1737,11 +1777,21 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
     /// Bounded-wait acquisition of the workspace single-writer lock for the bootstrap auto-rebuild promote.
     /// Returns <c>null</c> when another instance still holds it after the wait.
     /// </summary>
-    private static SingleWriterLock? AcquireWriteLockForAutoRebuild(string canonicalDbPath)
+    /// <remarks>
+    /// A live leader that bundles an older extractor is asked to yield first. This process is not bound yet, so
+    /// the IndexerService claim loop that normally sends that request is not running, and the older leader can
+    /// neither upgrade the artifact nor release the lock on its own.
+    /// </remarks>
+    private SingleWriterLock? AcquireWriteLockForAutoRebuild(
+        string canonicalDbPath, string workspaceId, string? ownExtractorVersion)
     {
         string? millerDir = Path.GetDirectoryName(Path.GetFullPath(canonicalDbPath));
         if (string.IsNullOrEmpty(millerDir))
             return null;
+
+        if (SingleWriterLock.TryAcquire(millerDir) is { } uncontended)
+            return uncontended;
+        RequestYieldFromOlderLeader(millerDir, workspaceId, ownExtractorVersion);
 
         var deadline = DateTimeOffset.UtcNow + AutoRebuildLockWait;
         while (true)
@@ -1751,6 +1801,29 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
             if (DateTimeOffset.UtcNow >= deadline)
                 return null;
             Thread.Sleep(AutoRebuildLockPollInterval);
+        }
+    }
+
+    private bool RequestYieldFromOlderLeader(string millerDir, string workspaceId, string? ownExtractorVersion)
+    {
+        try
+        {
+            if (IndexerLeadershipCoordinator.RequestYieldFromOlderLeader(
+                    millerDir, workspaceId, ownExtractorVersion) is not { } leader)
+            {
+                return false;
+            }
+
+            _logger.LogInformation(
+                "Requested leadership yield before the schema rebuild: own extractor {OwnVersion} is newer than " +
+                "leader pid {LeaderPid}'s {LeaderVersion}.",
+                ownExtractorVersion, leader.Pid, leader.ExtractorVersion);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _logger.LogWarning(ex, "Could not write a leadership yield request before the schema rebuild.");
+            return false;
         }
     }
 
@@ -1850,8 +1923,9 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
     /// <summary>
     /// Read the scan decision from the artifact on disk. An artifact that is absent, or unreadable because it is
     /// mid-write, reads as "still needs a scan" rather than failing the bootstrap: a torn read while another
-    /// instance promotes is exactly the transient this path must survive. This owns ALL the I/O behind the pure
-    /// <see cref="DecideBootstrapScan"/>, including the committed-revision probe.
+    /// instance promotes is exactly the transient this path must survive, and so is SQLITE_BUSY, because a
+    /// julie-extract first scan holds an exclusive lock on the artifact for its whole bulk load. This owns ALL the
+    /// I/O behind the pure <see cref="DecideBootstrapScan"/>, including the committed-revision probe.
     /// </summary>
     internal static BootstrapArtifactDecision ReadBootstrapScanDecision(string dbPath, string canonicalRoot)
     {
@@ -1860,7 +1934,9 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
         try
         {
             bool dbExists = File.Exists(dbPath);
-            string? existingRootPath = dbExists ? ExtractReader.ReadRootPath(dbPath) : null;
+            string? existingRootPath = dbExists
+                ? ExtractReader.ReadRootPath(dbPath, ArtifactProbeTimeoutSeconds)
+                : null;
             return new BootstrapArtifactDecision(
                 existingRootPath,
                 DecideBootstrapScan(
@@ -1869,10 +1945,11 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
         }
         catch (FileNotFoundException)
         {
-            return new BootstrapArtifactDecision(
-                null,
-                DecideBootstrapScan(
-                    dbExists: false, existingRootPath: null, canonicalRoot, hasCommittedRevision: false));
+            return UnfinishedArtifact();
+        }
+        catch (SqliteException ex) when (IsLocked(ex))
+        {
+            return UnfinishedArtifact();
         }
         catch (SqliteException ex) when (IsCorruption(ex))
         {
@@ -1881,7 +1958,14 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                 DecideBootstrapScan(
                     dbExists: true, existingRootPath: null, canonicalRoot, hasCommittedRevision: false));
         }
+
+        BootstrapArtifactDecision UnfinishedArtifact() => new(
+            null,
+            DecideBootstrapScan(
+                dbExists: false, existingRootPath: null, canonicalRoot, hasCommittedRevision: false));
     }
+
+    private const int ArtifactProbeTimeoutSeconds = 1;
 
     /// <summary>
     /// Whether the artifact at <paramref name="dbPath"/> carries a revision this process can see. Uncommitted rows
@@ -1934,6 +2018,12 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
         }
 
         /// <summary>
+        /// Whether the last <see cref="IsFinished"/> call found a committed artifact that this build cannot read,
+        /// which its holder will not fix by finishing.
+        /// </summary>
+        internal bool IsFinishedButIncompatible { get; private set; }
+
+        /// <summary>
         /// True only when the artifact records THIS root, its identity stopped moving between polls, it carries a
         /// COMMITTED revision, and this build can read its schema. Any probe failure reads as "not finished yet",
         /// never as a bootstrap failure.
@@ -1941,7 +2031,8 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
         /// <remarks>
         /// The committed-revision conjunct is the load-bearing one. julie-extract writes <c>artifact_metadata</c>
         /// — including <c>artifact_id</c> and <c>root_path</c> — in autocommit the moment it opens the writer,
-        /// then streams every file/symbol row into one long transaction, and a first scan writes IN PLACE with no
+        /// then streams every file/symbol row into one long transaction (since 3.15.0 under an exclusive lock, so
+        /// a probe during the load reads SQLITE_BUSY instead), and a first scan writes IN PLACE with no
         /// promote to move the id. Identity alone therefore goes stable about a second into a scan that has
         /// committed nothing, and a loser accepting it would bind an empty index for the whole duration of the
         /// winner's insert. Uncommitted rows are invisible to other connections, so a visible revision is exactly
@@ -1956,6 +2047,7 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
             string? previous = _sampledArtifactId;
             string? current = TryReadArtifactIdForThisRoot();
             _sampledArtifactId = current;
+            IsFinishedButIncompatible = false;
 
             if (current is null || !string.Equals(current, previous, StringComparison.Ordinal))
                 return false;
@@ -1968,6 +2060,11 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
                 SqliteSymbolReader.VerifyCompatible(_dbPath);
                 return true;
             }
+            catch (IncompatibleExtractException)
+            {
+                IsFinishedButIncompatible = true;
+                return false;
+            }
             catch (Exception ex) when (IsArtifactProbeFailure(ex))
             {
                 return false;
@@ -1979,7 +2076,8 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
             try
             {
                 return File.Exists(_dbPath) &&
-                    RootPathsEqual(ExtractReader.ReadRootPath(_dbPath), _canonicalRoot)
+                    RootPathsEqual(
+                        ExtractReader.ReadRootPath(_dbPath, ArtifactProbeTimeoutSeconds), _canonicalRoot)
                     ? SymbolsArtifactIdentity.TryRead(_dbPath).ArtifactId
                     : null;
             }
@@ -2131,8 +2229,63 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
         }
     }
 
+    /// <summary>
+    /// Load the artifact, turning a schema refusal into <see cref="SchemaHealDeferredException"/> when the
+    /// rebuild that would fix it was skipped because of contention, so the bootstrap retries instead of staying
+    /// unbound. An artifact that was rebuilt, or that this build may not rebuild, keeps the original error.
+    /// </summary>
+    internal static T LoadOrDefer<T>(Func<T> load, string? healDeferral)
+    {
+        try
+        {
+            return load();
+        }
+        catch (IncompatibleExtractException ex) when (healDeferral is not null)
+        {
+            throw new SchemaHealDeferredException(
+                $"{ex.Message} Miller will rebuild the index automatically, but it had to wait: {healDeferral}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Why a schema rebuild is no longer wanted now that this process holds the lock, or null when it still is.
+    /// The previous holder may have rebuilt the artifact while this process waited.
+    /// </summary>
+    internal static string? DescribeSupersededHeal(string dbPath, string? ownVersion)
+    {
+        try
+        {
+            SqliteSymbolReader.VerifyCompatible(dbPath);
+            return "another Miller instance already rebuilt it";
+        }
+        catch (Exception ex) when (ex is IncompatibleExtractException or SqliteException or IOException)
+        {
+            return DescribeExtractorDowngrade(ownVersion, ExtractBinaryVersionReader.TryRead(dbPath));
+        }
+    }
+
+    /// <summary>
+    /// Why rebuilding this artifact would replace a newer extractor's output with an older one's, or null when
+    /// the rebuild is allowed. An unknown own version is allowed through: the scan itself then fails with the
+    /// launch error, which is more useful than a version message.
+    /// </summary>
+    internal static string? DescribeExtractorDowngrade(string? ownVersion, string? artifactVersion)
+    {
+        if (string.IsNullOrWhiteSpace(ownVersion))
+            return null;
+
+        LeadershipVerdict verdict = LeadershipEligibility.Evaluate(
+            ownVersion,
+            artifactVersion,
+            Environment.GetEnvironmentVariable("MILLER_ALLOW_EXTRACTOR_DOWNGRADE") == "1");
+        return verdict.Eligible ? null : verdict.Reason;
+    }
+
     // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26): the codes a torn/truncated extract DB raises on open/read.
     private static bool IsCorruption(SqliteException ex) => ex.SqliteErrorCode is 11 or 26;
+
+    // SQLITE_BUSY (5) and SQLITE_LOCKED (6).
+    private static bool IsLocked(SqliteException ex) => ex.SqliteErrorCode is 5 or 6;
 
     // Force-rebuild the DB out-of-process, drop pooled read connections still bound to the pre-rescan inode (so the
     // retry opens a fresh handle on the rebuilt artifact, not the old inode's stale snapshot), then reload ONCE.
@@ -2145,6 +2298,32 @@ public sealed class IndexBootstrapService : IHostedService, IDisposable
         long? rebuiltRevision = forceRescan(healIntent);
         onBeforeRetry();
         return new IndexLoadResult<T>(load(), Rebuilt: rebuiltRevision is not null, RebuiltRevision: rebuiltRevision);
+    }
+
+    /// <summary>
+    /// Run a bootstrap scan, rebuilding once when a delta scan is refused because an older julie-extract wrote
+    /// the artifact. A first scan that an older build never finished leaves such a shell: it has no committed
+    /// revision, so the bootstrap scans it before <see cref="LoadIndexWithAutoRebuild{T}"/> could heal it.
+    /// julie-extract answers a NEWER artifact with a different code, so this never downgrades one.
+    /// </summary>
+    internal static ExtractReport RunScanWithSchemaHeal(
+        IScanFailurePolicy failurePolicy,
+        ScanAttemptDecision attempt,
+        bool force,
+        Func<bool, ScanAttemptDecision, ExtractReport> scan,
+        Action<IncompatibleExtractException> onHeal)
+    {
+        try
+        {
+            return RunRecordedScan(failurePolicy, attempt, () => scan(force, attempt));
+        }
+        catch (IncompatibleExtractException ex) when (
+            !force && ex.ReasonCode == IncompatibleExtractException.SchemaMigrationRequired)
+        {
+            onHeal(ex);
+            ScanAttemptDecision heal = failurePolicy.Evaluate(ScanIntent.SchemaHeal, bypassBackoff: true);
+            return RunRecordedScan(failurePolicy, heal, () => scan(true, heal));
+        }
     }
 
     /// <summary>
