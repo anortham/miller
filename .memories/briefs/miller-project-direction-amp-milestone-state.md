@@ -1,9 +1,9 @@
 ---
 id: miller-project-direction-amp-milestone-state
 title: Miller — product direction & post-v1.4.3 work queue
-status: active
+status: archived
 created: 2026-05-30T16:32:42.067Z
-updated: 2026-07-06T00:24:01.505Z
+updated: 2026-12-27T22:55:37.000Z
 tags:
   - miller
   - project-direction

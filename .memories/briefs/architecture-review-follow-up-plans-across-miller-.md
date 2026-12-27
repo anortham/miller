@@ -1,9 +1,9 @@
 ---
 id: architecture-review-follow-up-plans-across-miller-
 title: Architecture review follow-up plans across Miller and Julie
-status: active
+status: archived
 created: 2026-09-04T21:54:59.991Z
-updated: 2026-09-05T00:35:56.231Z
+updated: 2026-12-27T22:55:37.000Z
 tags:
   - architecture
   - planning

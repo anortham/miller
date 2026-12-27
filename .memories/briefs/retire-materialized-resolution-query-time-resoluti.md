@@ -1,9 +1,9 @@
 ---
 id: retire-materialized-resolution-query-time-resoluti
 title: "Retire materialized resolution: query-time resolution + fact-store direction"
-status: active
+status: archived
 created: 2026-08-18T13:50:10.771Z
-updated: 2026-08-18T14:05:00.269Z
+updated: 2026-12-27T22:55:37.000Z
 tags:
   - architecture
   - query-time-resolution

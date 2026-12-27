@@ -1,9 +1,9 @@
 ---
 id: live-test-engine-agent-friendly-continuous-testing
 title: Live-test engine (agent-friendly continuous testing) — parked design
-status: active
+status: archived
 created: 2026-05-30T18:29:46.690Z
-updated: 2026-05-30T18:29:46.690Z
+updated: 2026-12-27T22:55:37.000Z
 tags: []
 ---
 
