@@ -1,9 +1,9 @@
 ---
 id: miller-machine-service-architecture-deferred
 title: Miller machine service architecture deferred
-status: active
+status: archived
 created: 2026-07-20T14:36:43.327Z
-updated: 2026-07-20T14:36:43.327Z
+updated: 2026-12-27T22:55:37.000Z
 tags:
   - architecture
   - machine-service

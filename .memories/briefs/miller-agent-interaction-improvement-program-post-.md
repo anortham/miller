@@ -1,9 +1,9 @@
 ---
 id: miller-agent-interaction-improvement-program-post-
 title: Miller — agent-interaction improvement program (post-1.9.0)
-status: active
+status: archived
 created: 2026-07-16T12:58:31.853Z
-updated: 2026-07-16T13:15:26.857Z
+updated: 2026-12-27T22:55:37.000Z
 tags:
   - miller
   - project-direction
